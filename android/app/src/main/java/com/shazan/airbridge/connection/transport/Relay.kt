@@ -95,6 +95,32 @@ object Relay {
         }.start()
     }
 
+    /** Creates the room and listens in it: the other device dials in, so this phone is the WebSocket host.
+     *  That is the way to let a computer see this phone's screen: the computer joins the room. */
+    fun host(context: Context, name: String, pin: String, onDone: (Room?, String?) -> Unit) {
+        createRoom(context, name, pin) { room, err ->
+            if (room == null) {
+                onDone(null, err)
+                return@createRoom
+            }
+            Thread {
+                try {
+                    val sock = Socket()
+                    sock.connect(InetSocketAddress(room.host, room.port), 8000)
+                    sock.tcpNoDelay = true
+                    val out = sock.getOutputStream()
+                    out.write(("ABR1 " + room.token + "\n").toByteArray())
+                    out.flush()
+                    // the same code that serves a local-network connection takes it from here
+                    LanHost.serveRelay(sock)
+                } catch (e: Exception) {
+                    Log.d(TAG, "relay host " + room.name + ": " + e.message)
+                }
+            }.start()
+            onDone(room, null)
+        }
+    }
+
     /** Dials the room: after the token line the pipe carries a normal WebSocket client session. */
     fun dial(room: Room): Session {
         val client = http.newBuilder()
