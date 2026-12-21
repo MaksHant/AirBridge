@@ -29,6 +29,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        RelayAuto.shared.start()
         AppWindows.shared.start()
         HotkeyPanel.shared.start() // a keyboard shortcut opens the panel even when the menu bar icon is hidden
         let center = UNUserNotificationCenter.current()
