@@ -221,55 +221,6 @@ extension Relay {
     }
 }
 
-/// Settings: the address of the relay, a button to check it, and the way in.
-struct RelaySettingsSection: View {
-    @AppStorage(Relay.addressKey) private var address = ""
-    @State private var state: String?
-    @State private var checking = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07))
-                    Image(systemName: "globe").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
-                }
-                .frame(width: 26, height: 26)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tr("Relay server")).font(.callout)
-                    Text(tr("Two devices on different networks")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                }
-                Spacer(minLength: 8)
-            }
-            TextField(tr("https://relay.example.com"), text: $address)
-                .textFieldStyle(.roundedBorder)
-                .font(.caption)
-            HStack(spacing: 6) {
-                Button(checking ? tr("Checking…") : tr("Check")) { check() }
-                    .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .controlSize(.small)
-                Button(tr("Over the internet…")) { RelayFlow.shared.show() }
-                    .controlSize(.small)
-                Spacer(minLength: 4)
-                if let state { Text(state).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func check() {
-        checking = true
-        state = nil
-        Task {
-            let ok = await Relay.reachable()
-            checking = false
-            state = ok ? tr("The relay answers") : tr("No answer from the relay")
-        }
-    }
-}
-
 /// One dialog: room name, PIN, and two ways in. Creating a room makes us the host (we listen);
 /// joining makes us the client (we dial) and then the 6 digits are confirmed as usual.
 @MainActor
