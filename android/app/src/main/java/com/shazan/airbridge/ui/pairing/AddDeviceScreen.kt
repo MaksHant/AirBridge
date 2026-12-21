@@ -111,6 +111,7 @@ internal fun AddDeviceScreen(
     // A phone already listed on this Wi-Fi (faster) is not listed again under Nearby.
     val androidList = androids.filter { (it.peerId == null || it.peerId !in pairedIds) && it.peerId !in hosts.keys }
     var askAddress by remember { mutableStateOf(false) }
+    var askRelay by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     if (showQr) {
         if (com.shazan.airbridge.connection.discovery.EmulatorHost.isEmulator) AlertDialog(
@@ -121,6 +122,7 @@ internal fun AddDeviceScreen(
         ) else ShowQrDialog(onDismiss = { showQr = false })
     }
     if (askAddress) AddressDialog(onDismiss = { askAddress = false }, onConnect = { h, p -> askAddress = false; onPickAddress(h, p) })
+    if (askRelay) RelayDialog(onDismiss = { askRelay = false })
 
     AbScaffold(
         title = stringResource(R.string.add_a_device),
@@ -133,6 +135,7 @@ internal fun AddDeviceScreen(
                     if (granted(ctx, Manifest.permission.CAMERA)) onOpenScanner() else cameraLauncher.launch(Manifest.permission.CAMERA)
                 })
                 SecondaryButton(stringResource(R.string.show_qr), icon = Icons.Outlined.QrCode2, modifier = Modifier.weight(1f), onClick = { showQr = true })
+                SecondaryButton("Over the internet", icon = Icons.Outlined.NearMe, modifier = Modifier.weight(1f), onClick = { askRelay = true })
             }
         },
     ) {
