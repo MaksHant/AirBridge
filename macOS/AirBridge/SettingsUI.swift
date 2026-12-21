@@ -329,3 +329,80 @@ final class RelayFlow {
         a.runModal()
     }
 }
+
+// MARK: - The simple mode: one switch, no rooms
+
+/// While the switch is on, this Mac tells the relay it is online (so its paired devices can reach it)
+/// and looks for the paired devices itself. Nothing here runs when the switch is off.
+@MainActor
+final class RelayAuto {
+    static let shared = RelayAuto()
+    private var timer: Timer?
+    private var busy = false
+    private var hosting = false
+
+    var isOn: Bool { UserDefaults.standard.bool(forKey: Relay.onKey) }
+
+    func setOn(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Relay.onKey)
+        if on { start() } else { stop() }
+    }
+
+    func start() {
+        guard isOn else { return }
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            Task { @MainActor in await RelayAuto.shared.tick() }
+        }
+        Task { await tick() }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        hosting = false
+    }
+
+    private func tick() async {
+        guard isOn, !busy else { return }
+        busy = true
+        defer { busy = false }
+
+        if !hosting, let room = try? await Relay.here(id: Identity.id) {
+            PeerManager.shared.acceptRelay(room)
+            hosting = true
+        }
+
+        // Only the device with the smaller id dials, so two devices never dial each other at once.
+        for p in PeerStore.shared.all() where p.id < Identity.id {
+            if PeerManager.shared.hasReady(p.id) { continue }
+            if let room = try? await Relay.find(id: p.id) {
+                PeerManager.shared.joinRelay(room)
+            }
+        }
+    }
+}
+
+/// Settings: server address, its key, and the one switch that turns all of it on.
+struct RelaySettingsSection: View {
+    @AppStorage(Relay.addressKey) private var address = ""
+    @AppStorage(Relay.keyKey) private var key = ""
+    @AppStorage(Relay.onKey) private var on = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            SettingToggleRow(icon: "globe", title: tr("Connect through my server"),
+                             hint: tr("For when the devices are not on the same Wi-Fi"), isOn: $on)
+                .onChange(of: on) { _, v in RelayAuto.shared.setOn(v) }
+            TextField(tr("https://relay.example.com"), text: $address)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+            SecureField(tr("Server key"), text: $key)
+                .textFieldStyle(.roundedBorder)
+                .font(.caption)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
