@@ -437,9 +437,9 @@ nonisolated enum RelayError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noAddress: return tr("Set the relay address first")
-        case .badAddress(let a): return tr("That is not a relay address") + ": \\(a)"
-        case .http(let code, let body): return tr("The relay answered") + " \\(code): \\(body)"
-        case .network(let why): return tr("The relay is unreachable") + ": \\(why)"
+        case .badAddress(let a): return tr("That is not a relay address") + ": \(a)"
+        case .http(let code, let body): return tr("The relay answered") + " \(code): \(body)"
+        case .network(let why): return tr("The relay is unreachable") + ": \(why)"
         case .badAnswer: return tr("The relay sent something unexpected")
         }
     }
@@ -462,7 +462,7 @@ nonisolated enum Relay {
 
     static func joinRoom(name: String, pin: String) async throws -> RelayRoom {
         let enc = name.addingPercentEncoding(withAllowedCharacters: .urlUnreservedStrict) ?? name
-        return try await room(path: "/v1/rooms/\\(enc)/join", body: ["pin": pin])
+        return try await room(path: "/v1/rooms/\(enc)/join", body: ["pin": pin])
     }
 
     private static func room(path: String, body: [String: String]) async throws -> RelayRoom {
@@ -521,7 +521,7 @@ nonisolated final class RelayTransport: ByteTransport, @unchecked Sendable {
         inner.onReady = { [weak self] in
             guard let self else { return }
             // The whole of what the relay is told: which room this connection belongs to.
-            self.inner.send(Data("ABR1 \\(self.token)\n".utf8), completion: nil)
+            self.inner.send(Data("ABR1 \(self.token)\n".utf8), completion: nil)
             self.onReady?()
         }
         inner.onData = { [weak self] data in self?.onData?(data) }
