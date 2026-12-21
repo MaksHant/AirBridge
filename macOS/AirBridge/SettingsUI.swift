@@ -286,12 +286,11 @@ final class RelayFlow {
 /// While the switch is on, this Mac tells the relay it is online (so its paired devices can reach it)
 /// and looks for the paired devices itself. Nothing here runs when the switch is off.
 @MainActor
-final class RelayAuto: ObservableObject {
+final class RelayAuto {
     static let shared = RelayAuto()
     private var timer: Timer?
     private var busy = false
     private var hosting = false
-    @Published var status: String = ""
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: Relay.onKey) }
 
