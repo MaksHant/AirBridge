@@ -270,6 +270,30 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         s.start()
     }
 
+    // MARK: Relay (the same session, carried through a self-hosted server)
+
+    /// A room we created. Whatever dials into this pipe is a peer like any other, so we are the
+    /// WebSocket host here just as we are on a local network.
+    func acceptRelay(_ room: RelayRoom) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.accept(RelayTransport(room: room))
+        }
+    }
+
+    /// A room we joined: we dial, so we are the client. Who is on the other side is not known yet
+    /// (there is no discovery over a relay), so the session gets no expected id and pairs with the 6 digits.
+    func joinRelay(_ room: RelayRoom) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let ws = WebSocket(transport: RelayTransport(room: room), role: .client, queue: self.queue)
+            let s = Session(ws: ws, role: .client, queue: self.queue, manager: self,
+                            expectedPeerId: nil, pairing: .confirm)
+            self.pending[ObjectIdentifier(s)] = s
+            s.start()
+        }
+    }
+
     fileprivate func track(_ s: Session) { pending[ObjectIdentifier(s)] = s }
 
     func sessionReady(_ s: Session) {
