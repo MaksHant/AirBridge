@@ -6,7 +6,7 @@ import Foundation
 
 /// Where the shared screen-time data lives.
 nonisolated enum ScreenTimeShared {
-    static let groupId = "group.com.shazan.AirBridge"
+    static let groupId = "group.com.maks.airbridge"
     /// The widget's kind, also what the app reloads when new data arrives.
     static let widgetKind = "AirBridgeScreenTime"
     /// How many days of history are kept per device.
