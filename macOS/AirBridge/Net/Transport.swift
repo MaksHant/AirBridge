@@ -449,6 +449,18 @@ nonisolated enum RelayError: LocalizedError {
 nonisolated enum Relay {
     static let addressKey = "AirBridge.relayAddress"
     static let defaultDataPort: UInt16 = 9443
+    static let keyKey = "AirBridge.relayKey"
+    static let onKey = "AirBridge.relayOn"
+
+    /// The shared key of the server: without it the relay refuses every call.
+    static var key: String {
+        get { (UserDefaults.standard.string(forKey: keyKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: keyKey) }
+    }
+
+    /// "I am online at this id" and "where is this id": the paired devices find each other without a room.
+    static func here(id: String) async throws -> RelayRoom { try await room(path: "/v1/here", body: ["id": id]) }
+    static func find(id: String) async throws -> RelayRoom { try await room(path: "/v1/find", body: ["id": id]) }
 
     /// What the user typed in Settings, e.g. https://my-machine.duckdns.org
     static var address: String {
@@ -473,6 +485,7 @@ nonisolated enum Relay {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "X-Relay-Key") }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 15
 
