@@ -880,6 +880,8 @@ struct MenuView: View {
             }
             Button { showPairing.toggle() } label: { ActionTile(title: tr("Add device"), icon: "plus") }
                 .buttonStyle(.plain)
+            Button { RelayFlow.shared.show() } label: { ActionTile(title: tr("Over the internet"), icon: "globe") }
+                .buttonStyle(.plain)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: phoneNotifs.unseen)
     }
@@ -894,6 +896,7 @@ struct MenuView: View {
             switch tab {
             case .general:
                 dropSettingsSection
+                RelaySettingsSection()
                 if !model.screenCaptureAllowed {
                     Button { model.requestScreenCapture() } label: {
                         Label(tr("Let phones show this Mac's screen…"), systemImage: "rectangle.on.rectangle")
