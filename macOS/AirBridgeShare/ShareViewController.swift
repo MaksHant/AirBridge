@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// with `airbridge://share?batch=<batch>`. Files are staged in a hidden directory and renamed into
 /// place when complete, so the app never sees a half-written batch.
 class ShareViewController: NSViewController {
-    private static let groupId = "group.com.shazan.AirBridge"
+    private static let groupId = "group.com.maks.airbridge"
 
     override func loadView() { view = NSView() }
 
