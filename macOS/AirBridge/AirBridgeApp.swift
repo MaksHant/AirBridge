@@ -881,7 +881,6 @@ struct MenuView: View {
             }
             Button { showPairing.toggle() } label: { ActionTile(title: tr("Add device"), icon: "plus") }
                 .buttonStyle(.plain)
-            Button { RelayFlow.shared.show() } label: { ActionTile(title: tr("Over the internet"), icon: "globe") }
                 .buttonStyle(.plain)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: phoneNotifs.unseen)
