@@ -418,7 +418,7 @@ nonisolated final class NWTransport: ByteTransport, @unchecked Sendable {
 // MARK: - Relay (a self-hosted server, for two devices that are not on one network)
 
 /// One room on a relay. The device that created it is the `host` (it runs the WebSocket server inside
-the pipe), the one that joined is the `guest` (it dials). No new protocol: a normal session runs in here.
+/// the pipe), the one that joined is the `guest` (it dials). No new protocol: a normal session runs in here.
 nonisolated struct RelayRoom: Sendable {
     let name: String
     let role: String
@@ -497,7 +497,7 @@ nonisolated enum Relay {
 
 /// The pipe through a relay: a plain socket that says `ABR1 <token>` first and then just carries bytes.
 /// The relay copies them to the other device of the same room; everything above (hello, the 6 digits,
-the AES envelopes) is exactly what it is on a local network.
+/// the AES envelopes) is exactly what it is on a local network.
 nonisolated final class RelayTransport: ByteTransport, @unchecked Sendable {
     private let inner: SocketTransport
     private let token: String
