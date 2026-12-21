@@ -205,6 +205,12 @@ nonisolated final class Session: @unchecked Sendable {
         if role == .client, let kx { send(Identity.hello(nonce: localNonce, publicKey: kx.publicKey, paired: nil)) }
     }
 
+    /// Over a relay the other device may take minutes to type the room name and its PIN, so the handshake
+    /// is allowed to wait much longer there than on a local network.
+    private var handshakeLimit: TimeInterval {
+        ws.transport is RelayTransport ? 15 * 60 : Proto.handshakeTimeout
+    }
+
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
         switch state {
@@ -223,7 +229,7 @@ nonisolated final class Session: @unchecked Sendable {
                 let limit = Proto.confirmTimeout + (role == .client ? 5 : 0)
                 guard now - started > limit, !closing else { return }
                 if role == .host { fail("pair_fail", "timeout") } else { finishClient(.pairFailed("timeout")) }
-            } else if now - startedAt > Proto.handshakeTimeout {
+            } else if now - startedAt > handshakeLimit {
                 if role == .client { clientOutcome = clientOutcome ?? .network }
                 ws.cancel()
             }
