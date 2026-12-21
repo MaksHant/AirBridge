@@ -286,11 +286,12 @@ final class RelayFlow {
 /// While the switch is on, this Mac tells the relay it is online (so its paired devices can reach it)
 /// and looks for the paired devices itself. Nothing here runs when the switch is off.
 @MainActor
-final class RelayAuto {
+final class RelayAuto: ObservableObject {
     static let shared = RelayAuto()
     private var timer: Timer?
     private var busy = false
     private var hosting = false
+    @Published var status: String = ""
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: Relay.onKey) }
 
@@ -319,9 +320,15 @@ final class RelayAuto {
         busy = true
         defer { busy = false }
 
-        if !hosting, let room = try? await Relay.here(id: Identity.id) {
-            PeerManager.shared.acceptRelay(room)
-            hosting = true
+        if !hosting {
+            do {
+                let room = try await Relay.here(id: Identity.id)
+                PeerManager.shared.acceptRelay(room)
+                hosting = true
+                NSLog("AirBridge.Relay: on the relay, waiting for my devices")
+            } catch {
+                NSLog("AirBridge.Relay: failed: %@", error.localizedDescription)
+            }
         }
 
         // Only the device with the smaller id dials, so two devices never dial each other at once.
@@ -339,6 +346,7 @@ struct RelaySettingsSection: View {
     @AppStorage(Relay.addressKey) private var address = ""
     @AppStorage(Relay.keyKey) private var key = ""
     @AppStorage(Relay.onKey) private var on = false
+    @ObservedObject private var auto = RelayAuto.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.xs) {
@@ -351,6 +359,7 @@ struct RelaySettingsSection: View {
             SecureField(tr("Server key"), text: $key)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
+            if !auto.status.isEmpty { Text(auto.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
