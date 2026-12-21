@@ -169,11 +169,14 @@ object LanHost {
 
     // ---------------------------------------------------------------- one connection
 
-    private fun serve(sock: Socket) {
+    /** A socket that came from a relay (its token line is already sent): serve it like a LAN connection. */
+    fun serveRelay(sock: Socket) = serve(sock, upgradeTimeoutMs = 15 * 60 * 1000)
+
+    fun serve(sock: Socket, upgradeTimeoutMs: Int = 10_000) {
         val label = "${sock.inetAddress?.hostAddress}:${sock.port} (in)"
         try {
             sock.tcpNoDelay = true
-            sock.soTimeout = 10_000 // the HTTP upgrade must arrive promptly
+            sock.soTimeout = upgradeTimeoutMs // the HTTP upgrade must arrive promptly
             val input = BufferedInputStream(sock.getInputStream(), 64 * 1024)
             val out = sock.getOutputStream()
             val headers = WsServerCodec.readRequest(input)
