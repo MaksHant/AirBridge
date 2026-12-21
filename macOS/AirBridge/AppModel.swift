@@ -259,7 +259,7 @@ nonisolated final class Countdown: @unchecked Sendable {
 /// Files shared via the share extension arrive in the App Group container:
 /// `Pending/<batch-uuid>/<files>` (the extension renames a hidden temp dir into place when done).
 nonisolated enum ShareInbox {
-    static let groupId = "group.com.shazan.AirBridge"
+    static let groupId = "group.com.maks.airbridge"
 
     static var pendingRoot: URL {
         let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupId)
