@@ -44,9 +44,9 @@ final class Updater: ObservableObject {
         let sig = URL(string: from + "updates.json.sig")
         Task {
             guard let l = await Self.read(list) else { return }
-            // A signature file is optional for this fork's own catalogue (an unsigned list from its repository is
-            // fine - the download is still checked: size, sha256, and the code signature of the app).
-            let s = sig.flatMap { _ in nil } ?? await Self.readOptional(sig)
+            // The signature file is optional for this fork's own catalogue: an unsigned list from its repository is
+            // fine (the download is still checked: size, sha256, and the code signature of the app).
+            let s = await Self.readOptional(sig)
             guard UpdateList.genuine(l, signature: s.map { String(decoding: $0, as: UTF8.self) } ?? "") else { NSLog("[AirBridge] update: the list of versions is not signed by AirBridge, ignored"); return }
             guard let r = UpdateList.newer(l, file: "macos", than: mine) else { return }
             release = r
