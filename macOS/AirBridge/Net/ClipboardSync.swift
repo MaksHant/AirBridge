@@ -228,11 +228,11 @@ import CryptoKit
         _ = PeerManager.shared.send(to: peerId, ["t": "clip", "kind": "text", "text": text, "ts": Proto.nowMs()])
     }
 
-    /// An image picked in an app (Safari, Preview, Photos…): sent as a file, so it lands in the phone's
-    /// received files where it can be opened, instead of silently replacing its clipboard.
+    /// An image picked in an app (Safari, Preview, Photos…): a clipboard transfer (§5.1), so the other device
+    /// puts it on its clipboard - ready to paste - exactly as if it had been copied there.
     static func image(_ png: Data, to peerId: String) {
         guard let file = ClipboardInbox.outFile(named: "clipboard.png", data: png) else { return }
-        PeerManager.shared.sendFiles([file], to: peerId) { ClipboardInbox.discard(file) }
+        PeerManager.shared.sendClipMedia([file], to: peerId) { ClipboardInbox.discard(file) }
     }
 
     static func png(from tiff: Data) -> Data? {
