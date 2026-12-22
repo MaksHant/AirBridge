@@ -186,6 +186,23 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- "Send to AirBridge" in the text selection menu (long-press on text): the selection goes to the
+             connected devices, the same as a clipboard push the user asked for. Works on any text field. -->
+        <activity
+            android:name=".clipboard.SendTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/send_to_airbridge"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".share.ShareActivity"
             android:excludeFromRecents="true"
