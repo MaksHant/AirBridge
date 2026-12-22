@@ -304,6 +304,9 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         }
     }
 
+    /// True when this device is connected to us through the relay right now (not over the local network).
+    private func throughRelay(_ id: String) -> Bool { ready[id]?.ws.transport is RelayTransport }
+
     fileprivate func track(_ s: Session) { pending[ObjectIdentifier(s)] = s }
 
     func sessionReady(_ s: Session) {
@@ -513,8 +516,12 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         let stored = PeerStore.shared.all()
         let storedIds = Set(stored.map(\.id))
         let devices = stored.map { p in
-            DeviceRow(id: p.id, name: ready[p.id]?.peerName ?? p.name, plat: p.plat, connected: ready[p.id] != nil,
-                      outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
+            // The second line of a connected row only says "Connected", which never says which road the
+            // traffic takes: one that goes through the relay says so next to the name.
+            let relay = ready[p.id] != nil && throughRelay(p.id)
+            let name = relay ? "\(p.name) · \(tr("through my server"))" : p.name
+            return DeviceRow(id: p.id, name: name, plat: p.plat, connected: ready[p.id] != nil,
+                             outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
         }.sorted { a, b in // connected ones first everywhere, then by name
             a.connected != b.connected ? a.connected : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
