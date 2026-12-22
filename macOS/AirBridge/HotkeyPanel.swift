@@ -192,12 +192,14 @@ import SwiftUI
 }
 
 /// "Send the selection": a second global shortcut that works in any app - Telegram included, where the context
-/// menu is the app's own and cannot be extended. It presses ⌘C for you (that needs Accessibility), takes what the
-/// app put on the pasteboard (text, a picture or copied files) and offers the connected devices: one - it goes
-/// there at once, several - a list to pick from.
+/// menu is the app's own and cannot be extended.
+///
+/// How it gets the selection: first the focused element is asked for its selected text over Accessibility (no copy
+/// at all); if the app does not offer it, ⌘C is pressed for it (up to three tries, a little apart - some apps are
+/// slow to answer). Then the connected devices are offered: one - it goes there at once, several - a list.
+/// When it cannot work it says why (an alert), instead of staying silent.
 ///
 /// Default ⌃⌥C: two modifiers, nothing macOS already uses. Changeable in Settings (see [SendHotkeyRow]).
-/// When it cannot work it says why (an alert), instead of staying silent.
 @MainActor final class SendHotkey: NSObject {
     static let shared = SendHotkey()
 
@@ -248,15 +250,24 @@ import SwiftUI
         if status != noErr { NSLog("[AirBridge] send hotkey not registered: %d (комбинация занята другим приложением?)", status) }
     }
 
-    /// ⌘C on the frontmost app, then whatever it copied goes to the device the user picks.
     private func fire() {
         guard AXIsProcessTrusted() else {
             alert("Нужен «Универсальный доступ»",
-                  "Чтобы нажать ⌘C за вас, AirBridge нужен доступ: Системные настройки → Конфиденциальность и безопасность → Универсальный доступ → включить AirBridge, затем перезапустить его.")
+                  "Чтобы прочитать выделенное или нажать ⌘C за вас, AirBridge нужен доступ: Системные настройки → Конфиденциальность и безопасность → Универсальный доступ → включить AirBridge, затем перезапустить его.")
             return
         }
+        // 1. The focused element's own selected text, when the app exposes it: nothing is copied at all.
+        if let text = Self.selectedText(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            NSLog("[AirBridge] send hotkey: selection taken from Accessibility (%d chars)", text.count)
+            send(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
+            return
+        }
+        // 2. Otherwise ⌘C, with a couple of retries: some apps put it on the pasteboard a moment later.
+        copyViaCommandC(attempt: 0, before: NSPasteboard.general.changeCount)
+    }
+
+    private func copyViaCommandC(attempt: Int, before: Int) {
         let pb = NSPasteboard.general
-        let before = pb.changeCount
         let src = CGEventSource(stateID: .combinedSessionState)
         let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true)
         down?.flags = .maskCommand
@@ -264,7 +275,11 @@ import SwiftUI
         up?.flags = .maskCommand
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if pb.changeCount == before, attempt < 2 {
+                self.copyViaCommandC(attempt: attempt + 1, before: before)
+                return
+            }
             guard pb.changeCount != before else {
                 self.alert("Ничего не отправлено",
                            "В активном приложении ничего не выделено, или оно не отдаёт копию по ⌘C. Выдели текст и нажми ещё раз.")
@@ -273,6 +288,7 @@ import SwiftUI
             let png = pb.data(forType: .png) ?? pb.data(forType: .tiff).flatMap { ClipSend.png(from: $0) }
             let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             let text = pb.string(forType: .string)
+            NSLog("[AirBridge] send hotkey: ⌘C landeed after %d retries", attempt)
             if let png {
                 ClipSend.pick(cap: "clip_media") { id in ClipSend.image(png, to: id) }
             } else if !urls.isEmpty {
@@ -284,6 +300,21 @@ import SwiftUI
                 self.alert("Ничего не отправлено", "В буфере после ⌘C нет ни текста, ни картинки, ни файлов.")
             }
         }
+    }
+
+    private func send(text: String) {
+        ClipSend.pick(cap: "clip") { id in ClipSend.text(text, to: id) }
+    }
+
+    /// The text selected in the focused field of whatever app is in front, if it exposes it (Accessibility).
+    private static func selectedText() -> String? {
+        let system = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let element = focused else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element as! AXUIElement, kAXSelectedTextAttribute as CFString, &value) == .success else { return nil }
+        return value as? String
     }
 
     private func alert(_ title: String, _ text: String) {
@@ -319,7 +350,7 @@ struct SendHotkeyRow: View {
                         .controlSize(.small)
                         .monospaced()
                 }
-                Text("Работает в любом приложении: само нажимает ⌘C и отправляет выделенное (текст, картинку или файлы) на выбранное устройство.")
+                Text("Работает в любом приложении: берёт выделенное (текст, картинку или файлы) и отправляет на выбранное устройство.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
