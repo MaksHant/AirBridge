@@ -403,6 +403,14 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
 
     func hasReady(_ peerId: String) -> Bool { ready[peerId] != nil }
 
+    /// A ready session that is not carried by the relay: the local network always wins over the server, so the
+    /// outbound dialler keeps looking for the device on Wi-Fi while a relay session is up (the relay is only a
+    /// fallback), and the LAN session takes over as soon as it answers (§3.4: the older one closes as `replaced`).
+    func hasReadyLocally(_ peerId: String) -> Bool {
+        guard let s = ready[peerId] else { return false }
+        return !(s.ws.transport is RelayTransport)
+    }
+
     var incomingPromptCount: Int { pending.values.filter(\.hasIncomingPrompt).count }
 
     func pairPromptChanged(_ p: PairPrompt) {
@@ -599,7 +607,8 @@ nonisolated final class OutboundConnector: @unchecked Sendable {
     }
 
     private func dial() {
-        guard attempt == nil, !paused, !manager.hasReady(peerId) else { return }
+        // A session over the relay does not stop this dialler: a local one (Wi-Fi) takes over when it answers.
+        guard attempt == nil, !paused, !manager.hasReadyLocally(peerId) else { return }
         guard pairing != nil || PeerStore.shared.hasKey(peerId) else { return }
         guard let endpoint = manager.endpoint(for: peerId, hint: hint) else {
             status = tr("Not found on the network")
