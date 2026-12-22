@@ -6,6 +6,43 @@ import Intents
 import SwiftUI
 import UserNotifications
 
+/// Right-click → Services: macOS registers an app's services but leaves their checkboxes in System Settings ›
+/// Keyboard › Shortcuts › Services switched off when the app was first started from a build folder instead of
+/// /Applications, so people never find them. On every launch this turns the AirBridge entries on (only the keys
+/// that carry this app's bundle id) and asks the system to reload its list. Does nothing when they are on.
+enum ServiceEnabler {
+    static func enableIfNeeded() {
+        DispatchQueue.global(qos: .utility).async {
+            let bundle = Bundle.main.bundleIdentifier ?? "com.maks.airbridge"
+            let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Preferences/pbs.plist")
+            guard let data = try? Data(contentsOf: url),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                  let status = plist["NSServicesStatus"] as? [String: Any] else { return }
+            let flags = ["enabled_services_menu", "enabled_context_menu", "present_services_menu"]
+            var changed = false
+            for (key, value) in status where key.contains(bundle) {
+                let entry = value as? [String: Any] ?? [:]
+                if flags.allSatisfy({ (entry[$0] as? Bool) == true }) { continue }
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+                p.arguments = ["write", "pbs", "NSServicesStatus", "-dict-add", key,
+                               "{enabled_services_menu = 1; enabled_context_menu = 1; present_services_menu = 1;}"]
+                try? p.run()
+                p.waitUntilExit()
+                changed = true
+            }
+            guard changed else { return }
+            let pbs = Process()
+            pbs.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/pbs")
+            pbs.arguments = ["-update"]
+            try? pbs.run()
+            pbs.waitUntilExit()
+            DispatchQueue.main.async { NSUpdateDynamicServices() }
+            NSLog("[AirBridge] services switched on in Settings › Services")
+        }
+    }
+}
+
 /// First-run setup (issue #15), like Android's "Get AirBridge ready": a few skippable slides about what AirBridge does,
 /// then one full step per permission, each saying what it is for and what stops working without it, with a button to the
 /// exact Settings page and a live tick once it is granted. Ends with pairing a phone. Opens by itself on the first
@@ -17,6 +54,8 @@ import UserNotifications
 
     /// First launch only.
     func showIfFirstRun() {
+        // Every launch, whatever the guide does: make sure the two Services entries are ticked.
+        ServiceEnabler.enableIfNeeded()
         guard !UserDefaults.standard.bool(forKey: Self.shownKey) else { return }
         UserDefaults.standard.set(true, forKey: Self.shownKey)
         show()
