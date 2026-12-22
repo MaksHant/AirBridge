@@ -10,4 +10,5 @@
     <string name="relay_state_connecting">Announcing on the server…</string>
     <string name="relay_state_waiting">On the server, waiting for your devices</string>
     <string name="relay_state_error">The server did not answer: %1$s</string>
+    <string name="pair_relay_failed">Could not reach that device through the server (%1$s). It must have "My server" on, and both devices must use the same server and key.</string>
 </resources>
