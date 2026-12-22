@@ -41,6 +41,8 @@ import java.util.concurrent.atomic.AtomicLong
 object LanHost {
     private const val TAG = "AirBridge.LanHost"
     const val KIND = "lanhost"
+    /** A connection that arrived through the relay ([serveRelay]): the same host, a different road. */
+    const val KIND_RELAY = "relay"
     private val PORTS = 47632..47641 // §2.2
 
     @Volatile private var server: ServerSocket? = null
@@ -170,9 +172,9 @@ object LanHost {
     // ---------------------------------------------------------------- one connection
 
     /** A socket that came from a relay (its token line is already sent): serve it like a LAN connection. */
-    fun serveRelay(sock: Socket) = serve(sock, upgradeTimeoutMs = 15 * 60 * 1000)
+    fun serveRelay(sock: Socket) = serve(sock, upgradeTimeoutMs = 15 * 60 * 1000, kind = KIND_RELAY)
 
-    fun serve(sock: Socket, upgradeTimeoutMs: Int = 10_000) {
+    fun serve(sock: Socket, upgradeTimeoutMs: Int = 10_000, kind: String = KIND) {
         val label = "${sock.inetAddress?.hostAddress}:${sock.port} (in)"
         try {
             sock.tcpNoDelay = true
@@ -196,7 +198,7 @@ object LanHost {
             out.write(WsServerCodec.upgradeResponse(key).toByteArray())
             out.flush()
             sock.soTimeout = 0 // liveness is the session's job (§4 ping/pong)
-            val link = HostLink(sock, out, label)
+            val link = HostLink(sock, out, label, kind)
             val session = Session(Role.HOST, link, null, PairMode.Confirm(auto = false)) { _, _ -> link.close() }
             link.session = session
             link.startWriter()
@@ -208,8 +210,7 @@ object LanHost {
         }
     }
 
-    private class HostLink(private val sock: Socket, private val out: OutputStream, override val label: String) : Link {
-        override val kind = KIND
+    private class HostLink(private val sock: Socket, private val out: OutputStream, override val label: String, override val kind: String) : Link {
         @Volatile var session: Session? = null
         private val queue = LinkedBlockingQueue<ByteArray>()
         private val queued = AtomicLong()
