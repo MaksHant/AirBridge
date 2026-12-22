@@ -5,6 +5,12 @@ import CryptoKit
 @MainActor final class ClipboardSync {
     static let shared = ClipboardSync()
 
+    /// Settings › "what is copied on this Mac goes to my devices". Off by default here: nothing leaves this
+    /// Mac by itself unless the user turns it on (a `clip_request` from an iPhone still answers - that one
+    /// was asked for).
+    nonisolated static let autoSendKey = "AirBridge.clipAutoSend"
+    nonisolated static var autoSend: Bool { UserDefaults.standard.object(forKey: autoSendKey) as? Bool ?? false }
+
     private var timer: Timer?
     private var lastChangeCount = NSPasteboard.general.changeCount
     private var lastReceivedHash: Data?
@@ -43,6 +49,9 @@ import CryptoKit
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
+        // Sending turned off: what is copied here stays here. The change is still consumed above, so turning
+        // it back on never sends an old copy.
+        guard ClipboardSync.autoSend else { return }
         let types = pb.types ?? []
         guard !types.contains(where: ClipboardSync.skipTypes.contains) else { return }
         // Files win over text (a Finder copy also carries the names as text), text wins over an image (a spreadsheet range
