@@ -281,16 +281,26 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         }
     }
 
-    /// A room we joined: we dial, so we are the client. Who is on the other side is not known yet
-    /// (there is no discovery over a relay), so the session gets no expected id and pairs with the 6 digits.
-    func joinRelay(_ room: RelayRoom) {
+    /// A room we joined: we dial, so we are the client. With a known [peerId] (the simple mode) the key both
+    /// devices already share authenticates the session, so there are no 6 digits to compare and nothing to
+    /// tap. Without one (a room typed by hand) who answers is not known yet, so the digits are shown.
+    func joinRelay(_ room: RelayRoom, peerId: String? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
             let ws = WebSocket(transport: RelayTransport(room: room), role: .client, queue: self.queue)
             let s = Session(ws: ws, role: .client, queue: self.queue, manager: self,
-                            expectedPeerId: nil, pairing: .confirm)
+                            expectedPeerId: peerId, pairing: peerId == nil ? .confirm : nil)
             self.pending[ObjectIdentifier(s)] = s
             s.start()
+        }
+    }
+
+    /// True while a pipe this Mac opened on the relay is still there, even if nobody has dialled in yet:
+    /// a pipe that died (the relay restarted, the network changed) has to be announced again, or the Mac
+    /// would sit "hosting" a room nobody can reach.
+    func relayHostAlive() -> Bool {
+        queue.sync {
+            pending.values.contains { $0.ws.transport is RelayTransport } || ready.values.contains { $0.ws.transport is RelayTransport }
         }
     }
 
@@ -524,6 +534,14 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
             let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .urlUnreservedStrict) ?? "" }
             link = "airbridge://pair?v=\(Proto.version)&id=\(Identity.id)&name=\(enc(Identity.name))"
                 + "&plat=\(Proto.platform)&addr=\(ip)&port=\(port)&k=\(Proto.base64url(snap.secret))"
+            // The server this Mac itself uses travels in the code as well: a phone that scans it needs
+            // nothing typed in - it saves the address and the key and goes through there.
+            let relay = Relay.address
+            if !relay.isEmpty {
+                link! += "&r=\(enc(relay))"
+                let key = Relay.key
+                if !key.isEmpty { link! += "&rk=\(enc(key))" }
+            }
         }
         let qrLink = link
         onMain { AppModel.shared.applyPairing(snap, link: qrLink) }
