@@ -26,7 +26,9 @@ enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
  * paired devices can reach it, and it looks for the paired devices it is the one to dial ([Relay.find]).
  * Only the device with the smaller id dials, so two devices never dial each other at once.
  * The relay is the second road: a device that announces itself on this Wi-Fi is left to the local
- * network, and one connected through the relay is taken over by Wi-Fi as soon as it answers.
+ * network, one connected through the relay is taken over by Wi-Fi as soon as it answers, and while a
+ * relay session is up the addresses of this network are swept too - offices and a phone's own hotspot
+ * drop the announcements, a direct connection still works there.
  * Nothing here runs while the switch is off, and nothing happens while the service is not running.
  */
 object RelayAuto {
@@ -42,6 +44,8 @@ object RelayAuto {
     /** True while our own pipe is open: announcing again would close it, so it happens once, then only after it died. */
     @Volatile private var hosting = false
     @Volatile private var hostSock: Socket? = null
+    /** The subnet sweep is running (it is reference-counted in [Discovery], so it is taken and given back once). */
+    private var sweeping = false
 
     private val _state = MutableStateFlow(RelayState.OFF)
     val state: StateFlow<RelayState> = _state
@@ -72,6 +76,7 @@ object RelayAuto {
         timer?.cancel(false)
         timer = null
         closePipe()
+        syncSweep(false)
         _state.value = RelayState.OFF
         _error.value = null
     }
@@ -111,6 +116,13 @@ object RelayAuto {
             if (Discovery.lookup(p.id) != null) continue
             Relay.find(ctx, p.id) { room, _ -> if (room != null) Relay.dial(room, p.id) }
         }
+
+        // 3. A device we reach through the server may well be on this very network - an office Wi-Fi and a
+        // phone's own hotspot drop the mDNS announcements, while a direct connection works there. Sweep the
+        // addresses of this network while a relay session is up and this phone has a network to sweep; when
+        // the device answers, Wi-Fi takes the session over.
+        val relayed = PairStore.all().any { ConnectionHub.readySession(it.id)?.link?.kind == LanHost.KIND_RELAY }
+        syncSweep(relayed && LanHost.localAddresses().isNotEmpty())
         return true
     }
 
@@ -138,6 +150,14 @@ object RelayAuto {
             val err = error
             Handler(Looper.getMainLooper()).post { onDone(err) }
         }.start()
+    }
+
+    @Synchronized
+    private fun syncSweep(on: Boolean) {
+        if (on == sweeping) return
+        if (on) Discovery.acquireSweep() else Discovery.releaseSweep()
+        sweeping = on
+        Log.i(TAG, if (on) "sweeping this network for devices the announcements never reach" else "sweep stopped")
     }
 
     private fun fail(why: String) {
