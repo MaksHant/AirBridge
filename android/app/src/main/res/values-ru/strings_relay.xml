@@ -20,4 +20,7 @@
     <string name="relay_state_error">Сервер не ответил: %1$s</string>
     <string name="pair_relay_failed">Не удалось связаться с этим устройством через сервер (%1$s). На нём должен быть включён «Мой сервер», и у обоих должен совпадать адрес и ключ.</string>
     <string name="more_ways">Другие способы</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">через сервер</string>
+    <string name="chan_nearby">рядом</string>
 </resources>
