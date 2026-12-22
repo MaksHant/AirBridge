@@ -8,6 +8,11 @@ import com.shazan.airbridge.connection.pairing.PairStore
 import java.net.Socket
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** What the "my server" switch is doing right now, for the line under it in Settings. */
+enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
 
 /**
  * The simple mode: one switch, no rooms (the same idea as `RelayAuto` on the Mac).
@@ -28,6 +33,12 @@ object RelayAuto {
     /** True while our own pipe is open: announcing again would close it, so it happens once, then only after it died. */
     @Volatile private var hosting = false
     @Volatile private var hostSock: Socket? = null
+
+    private val _state = MutableStateFlow(RelayState.OFF)
+    val state: StateFlow<RelayState> = _state
+    private val _error = MutableStateFlow<String?>(null)
+    /** Why the last attempt failed (the relay's answer, or "no connection"), when [state] is ERROR. */
+    val lastError: StateFlow<String?> = _error
 
     fun isOn(ctx: Context): Boolean =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PREF_ON, false)
@@ -51,16 +62,19 @@ object RelayAuto {
         timer?.cancel(false)
         timer = null
         closePipe()
+        _state.value = RelayState.OFF
+        _error.value = null
     }
 
     private fun tick(ctx: Context) {
-        if (!isOn(ctx) || !ConnectionHub.running) return
+        if (!isOn(ctx)) { _state.value = RelayState.OFF; return }
+        if (!ConnectionHub.running) return
 
         // 1. "I am online at this id": the device that dials us finds us by it.
         if (!hosting) {
+            if (_state.value != RelayState.WAITING) _state.value = RelayState.CONNECTING
             Relay.here(ctx, Identity.id) { room, err ->
-                if (room == null) Log.d(TAG, "here: ${err ?: "no answer"}")
-                else listen(room)
+                if (room == null) fail(err ?: "no answer") else listen(room)
             }
         }
 
@@ -73,6 +87,12 @@ object RelayAuto {
         }
     }
 
+    private fun fail(why: String) {
+        Log.d(TAG, "relay: $why")
+        _error.value = why
+        _state.value = RelayState.ERROR
+    }
+
     /** Our own pipe: whatever dials into it is a peer like any other, so the WebSocket is served here. */
     private fun listen(room: Relay.Room) {
         if (hosting) return
@@ -80,7 +100,12 @@ object RelayAuto {
         Log.i(TAG, "on the relay, waiting for my devices")
         Thread({
             try {
-                Relay.serveRoom(room) { sock -> hostSock = sock } // returns when the pipe ends
+                // Returns when the pipe ends; the socket is handed over once the token line is sent.
+                Relay.serveRoom(room) { sock ->
+                    hostSock = sock
+                    _error.value = null
+                    _state.value = RelayState.WAITING
+                }
             } catch (e: Exception) {
                 Log.d(TAG, "relay pipe: ${e.message}")
             } finally {
