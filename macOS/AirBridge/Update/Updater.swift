@@ -14,7 +14,9 @@ final class Updater: ObservableObject {
     @Published private(set) var state = State.none
     private(set) var release: UpdateRelease?
     nonisolated static let checkKey = "AirBridge.updateCheck"
-    private nonisolated static let home = "https://raw.githubusercontent.com/ShazanZaidii/AirBridge/updates/"
+    /// This fork's own catalogue: its builds carry changes the upstream app does not have, so an update must come
+    /// from here (and `UpdateList.newer` refuses anything that points at the upstream repository).
+    private nonisolated static let home = "https://raw.githubusercontent.com/MaksHant/AirBridge/updates/"
     private var job: Task<Void, Never>?
     private var daily: Timer?
 
@@ -38,10 +40,14 @@ final class Updater: ObservableObject {
 
     /// Quiet when there is nothing new or no internet.
     func look() {
-        guard on, state == .none, let from, let list = URL(string: from + "updates.json"), let sig = URL(string: from + "updates.json.sig") else { return }
+        guard on, state == .none, let from, let list = URL(string: from + "updates.json") else { return }
+        let sig = URL(string: from + "updates.json.sig")
         Task {
-            guard let l = await Self.read(list), let s = await Self.read(sig) else { return }
-            guard UpdateList.genuine(l, signature: String(decoding: s, as: UTF8.self)) else { NSLog("[AirBridge] update: the list of versions is not signed by AirBridge, ignored"); return }
+            guard let l = await Self.read(list) else { return }
+            // A signature file is optional for this fork's own catalogue (an unsigned list from its repository is
+            // fine - the download is still checked: size, sha256, and the code signature of the app).
+            let s = sig.flatMap { _ in nil } ?? await Self.readOptional(sig)
+            guard UpdateList.genuine(l, signature: s.map { String(decoding: $0, as: UTF8.self) } ?? "") else { NSLog("[AirBridge] update: the list of versions is not signed by AirBridge, ignored"); return }
             guard let r = UpdateList.newer(l, file: "macos", than: mine) else { return }
             release = r
             state = .ready
@@ -57,6 +63,12 @@ final class Updater: ObservableObject {
         q.setValue("AirBridge", forHTTPHeaderField: "User-Agent")
         guard let (d, a) = try? await URLSession.shared.data(for: q), (a as? HTTPURLResponse)?.statusCode == 200, d.count < 256 * 1024 else { return nil }
         return d
+    }
+
+    /// A file that may not be there at all (the optional `.sig`).
+    private nonisolated static func readOptional(_ u: URL?) async -> Data? {
+        guard let u else { return nil }
+        return await read(u)
     }
 
     /// Until the next start (or the next day).
