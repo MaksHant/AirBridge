@@ -25,6 +25,8 @@ class AirBridgeApp : Application() {
         Notifs.init(this)
         RemoteControlSetup.init(this)
         ConnectionHub.init(this)
+        // The "connect through my server" switch, if it is on: announces us on the relay and dials our devices.
+        com.shazan.airbridge.connection.transport.RelayAuto.start(this)
         // Phone notifications / calls on the computer (§13): off until turned on in Settings.
         com.shazan.airbridge.phone.PhoneRelay.init(this)
         // Input half: routes control messages from PeerBus even before the accessibility service is on.
