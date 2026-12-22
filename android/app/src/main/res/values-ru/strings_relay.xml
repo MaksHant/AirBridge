@@ -23,7 +23,7 @@
     <string name="chan_wifi">Wi-Fi</string>
     <string name="chan_relay">через сервер</string>
     <string name="chan_nearby">рядом</string>
-    <string name="send_to_airbridge">Отправить в AirBridge</string>
+    <string name="send_to_airbridge">В AirBridge</string>
     <string name="clip_in_title">Буфер с устройства %1$s</string>
     <string name="clip_in_paste">Вставить</string>
     <string name="clip_in_done">Вставлено в буфер</string>
