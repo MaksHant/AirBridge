@@ -41,11 +41,6 @@ class AirBridgeApp : Application() {
         NetHooks.clipboardPush = { reason -> ClipboardSync.pushNow(reason) }
         // v1 pinned ws:// URLs are meaningless in v2 (peers are found by id).
         getSharedPreferences("AirBridgePrefs", Context.MODE_PRIVATE).edit().remove("WS_URLS").apply()
-        // The clipboard goes out only when the user asks (the bubble, the quick-settings tile): automatic
-        // sending starts off, unless it was already chosen in Settings.
-        getSharedPreferences("AirBridgePrefs", Context.MODE_PRIVATE).let { p ->
-            if (!p.contains(ClipboardSync.PREF_AUTO)) p.edit().putBoolean(ClipboardSync.PREF_AUTO, false).apply()
-        }
         Thread({ Saver.cleanupStalePending(this) }, "airbridge-cleanup").start()
         registerActivityLifecycleCallbacks(BubbleSuppressor)
     }
