@@ -156,6 +156,19 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         }
     }
 
+    /// Sends `urls` as a clipboard transfer (§5.1) to ONE peer: the other device puts them on its clipboard,
+    /// exactly as if they had been copied there (a picture picked with right-click → Services).
+    func sendClipMedia(_ urls: [URL], to peerId: String, cleanup: (() -> Void)?) {
+        queue.async { [self] in
+            guard let t = ready[peerId]?.transfers else {
+                cleanup?()
+                onMain { AppModel.shared.notice(tr("That device is no longer connected")) }
+                return
+            }
+            t.send(urls: urls, clip: true, cleanup: cleanup)
+        }
+    }
+
     func sendFiles(_ urls: [URL], to peerId: String, cleanup: (() -> Void)?) {
         queue.async { [self] in
             guard let t = ready[peerId]?.transfers else {
