@@ -170,14 +170,18 @@ internal fun AirBridgeRoot() {
     /**
      * Shared by the QR scanner and opened `airbridge://pair` links. Returns true if pairing started.
      *
-     * With "connect through my server" on, the code is enough from any network: the phone and the computer
-     * meet on the relay (by the id and the one-time secret the code carries), so there is no address to
-     * reach and no shared Wi-Fi to be on. Only when the computer is not on the relay does it fall back to
-     * dialling the address from the code on the local network.
+     * The code may also carry the computer's own server: `r` = its address, `rk` = its key. Then this
+     * phone needs nothing typed at all - the server is saved and switched on right here, and the pairing
+     * goes through it, which works on mobile data as well as on the same Wi-Fi. Without `r` an ordinary
+     * local pairing is dialled from the address in the code.
      */
     fun handlePairLink(raw: String): Boolean {
         val link = PairLink.parse(raw)
         if (link == null) { toast(ctx, ctx.getString(R.string.not_a_pairing_code)); return false }
+        val uri = android.net.Uri.parse(raw.trim())
+        uri.getQueryParameter("r")?.trim()?.takeIf { it.startsWith("http") }?.let { Relay.setAddress(ctx, it) }
+        uri.getQueryParameter("rk")?.trim()?.takeIf { it.isNotEmpty() }?.let { Relay.setKey(ctx, it) }
+        if (uri.getQueryParameter("r") != null && Relay.address(ctx).isNotBlank()) RelayAuto.setOn(ctx, true)
         pairError = null
         screen = Screen.ADD
         if (RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()) {
