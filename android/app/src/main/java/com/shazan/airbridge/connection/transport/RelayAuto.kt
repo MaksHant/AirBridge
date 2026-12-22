@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import com.shazan.airbridge.connection.ConnectionHub
 import com.shazan.airbridge.connection.Identity
+import com.shazan.airbridge.connection.discovery.Discovery
 import com.shazan.airbridge.connection.pairing.PairStore
 import java.net.Socket
 import java.util.concurrent.ScheduledFuture
@@ -24,6 +25,8 @@ enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
  * While the switch is on, this phone tells the relay it is online at its own id ([Relay.here]) so its
  * paired devices can reach it, and it looks for the paired devices it is the one to dial ([Relay.find]).
  * Only the device with the smaller id dials, so two devices never dial each other at once.
+ * The relay is the second road: a device that announces itself on this Wi-Fi is left to the local
+ * network, and one connected through the relay is taken over by Wi-Fi as soon as it answers.
  * Nothing here runs while the switch is off, and nothing happens while the service is not running.
  */
 object RelayAuto {
@@ -104,6 +107,8 @@ object RelayAuto {
             if (p.id >= Identity.id) continue
             if (p.disconnectedBy != null) continue // the user disconnected it on purpose: wait for Connect
             if (ConnectionHub.readySession(p.id) != null) continue
+            // Announces itself on this Wi-Fi right now: the local network is the road to take, not the server.
+            if (Discovery.lookup(p.id) != null) continue
             Relay.find(ctx, p.id) { room, _ -> if (room != null) Relay.dial(room, p.id) }
         }
         return true
