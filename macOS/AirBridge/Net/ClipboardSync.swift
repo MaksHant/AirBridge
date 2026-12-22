@@ -6,8 +6,8 @@ import CryptoKit
     static let shared = ClipboardSync()
 
     /// Settings › "what is copied on this Mac goes to my devices". Off by default here: nothing leaves this
-    /// Mac by itself unless the user turns it on (a `clip_request` from an iPhone still answers - that one
-    /// was asked for).
+    /// Mac by itself unless the user turns it on. Sending on demand works either way ([sendCurrent]):
+    /// the "Send the clipboard now" button, and an iPhone that asks with `clip_request`.
     nonisolated static let autoSendKey = "AirBridge.clipAutoSend"
     nonisolated static var autoSend: Bool { UserDefaults.standard.object(forKey: autoSendKey) as? Bool ?? false }
 
@@ -52,24 +52,34 @@ import CryptoKit
         // Sending turned off: what is copied here stays here. The change is still consumed above, so turning
         // it back on never sends an old copy.
         guard ClipboardSync.autoSend else { return }
+        _ = sendCurrent()
+    }
+
+    /// Push what is on the clipboard right now - text, an image or files - under the usual rules: local filters,
+    /// size limits, no echo. Works whether automatic sync is on or off, so the clipboard goes out only when
+    /// the user asks for it. False when there is nothing that may be sent.
+    @discardableResult
+    func sendCurrent() -> Bool {
+        let pb = NSPasteboard.general
         let types = pb.types ?? []
-        guard !types.contains(where: ClipboardSync.skipTypes.contains) else { return }
+        guard !types.contains(where: ClipboardSync.skipTypes.contains) else { return false }
         // Files win over text (a Finder copy also carries the names as text), text wins over an image (a spreadsheet range
         // carries both), §5.1.
-        if types.contains(.fileURL) { sendFiles(from: pb); return }
+        if types.contains(.fileURL) { sendFiles(from: pb); return true }
         guard let text = pb.string(forType: .string), !text.isEmpty else {
-            if types.contains(.png) || types.contains(.tiff) { sendImage(from: pb) }
-            return
+            if types.contains(.png) || types.contains(.tiff) { sendImage(from: pb); return true }
+            return false
         }
         let h = ClipboardSync.hash(text)
-        if h == lastReceivedHash || h == lastSentHash { return }
-        guard ClipboardSync.passesFilters(text) else { return }
+        if h == lastReceivedHash || h == lastSentHash { return false }
+        guard ClipboardSync.passesFilters(text) else { return false }
         guard text.utf8.count <= Proto.clipMaxBytes else {
             AppModel.shared.notice(tr("Clipboard too large to sync (over 512 KB)"))
-            return
+            return false
         }
         lastSentHash = h
         PeerManager.shared.broadcastClip(["t": "clip", "kind": "text", "text": text, "ts": Proto.nowMs()])
+        return true
     }
 
     /// Called on the network queue for an incoming `clip`.
