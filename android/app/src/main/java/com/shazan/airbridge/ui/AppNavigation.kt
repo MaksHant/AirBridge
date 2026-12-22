@@ -112,6 +112,9 @@ internal fun AirBridgeRoot() {
         if (linkStatus.values.any { it == com.shazan.airbridge.connection.PeerStatus.CONNECTED }) showVpnWarning = false
     }
     var pairError by remember { mutableStateOf<PairError?>(null) }
+    // The address of a computer from its QR code (id, host, port): kept until its pairing is done, so the two
+    // can meet over the local network even where it drops the announcements (offices often do).
+    var pendingLan by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
 
     // Nothing is asked up front: notifications are asked once something is paired (incoming files and
     // pairing requests show there), "Display over other apps" only when the clipboard bubble is turned on
@@ -138,6 +141,8 @@ internal fun AirBridgeRoot() {
             when (e) {
                 is NetEvent.PairResult -> {
                     if (e.ok) {
+                        // The address the QR code carried is the computer's own network address: remember it.
+                        pendingLan?.let { (id, host, port) -> PairStore.updateMeta(id, host = host, port = port); pendingLan = null }
                         com.shazan.airbridge.UsedPairLink.paired(ctx)
                         pairError = null
                         screen = Screen.DEVICES
@@ -174,6 +179,9 @@ internal fun AirBridgeRoot() {
      * phone needs nothing typed at all - the server is saved and switched on right here, and the pairing
      * goes through it, which works on mobile data as well as on the same Wi-Fi. Without `r` an ordinary
      * local pairing is dialled from the address in the code.
+     *
+     * The address on the computer's own network (`addr`, `port`) is kept either way: a network that drops
+     * the mDNS announcements still carries a direct connection, and then Wi-Fi takes over from the server.
      */
     fun handlePairLink(raw: String): Boolean {
         val link = PairLink.parse(raw)
@@ -182,12 +190,21 @@ internal fun AirBridgeRoot() {
         uri.getQueryParameter("r")?.trim()?.takeIf { it.startsWith("http") }?.let { Relay.setAddress(ctx, it) }
         uri.getQueryParameter("rk")?.trim()?.takeIf { it.isNotEmpty() }?.let { Relay.setKey(ctx, it) }
         if (uri.getQueryParameter("r") != null && Relay.address(ctx).isNotBlank()) RelayAuto.setOn(ctx, true)
+        val lan = link.addr?.trim()?.takeIf { it.isNotEmpty() }?.let { a -> link.port.takeIf { it in 1..65535 }?.let { p -> a to p } }
+        if (lan != null) {
+            pendingLan = Triple(link.id, lan.first, lan.second)
+            // An already paired device can use it at once; a new pairing gets it the moment it is done.
+            if (PairStore.get(link.id) != null) {
+                PairStore.updateMeta(link.id, host = lan.first, port = lan.second)
+                WsClient.retryAllNow(unpause = true)
+            }
+        }
         pairError = null
         screen = Screen.ADD
         if (RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()) {
             AirBridgeService.start(ctx)
             Relay.pairThroughRelay(ctx, link.id, link.secret, link.name, link.plat) { err ->
-                val local = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to link.port }
+                val local = Discovery.lookup(link.id) ?: lan
                 if (local != null && local.second in 1..65535) {
                     startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
                 } else {
@@ -197,7 +214,7 @@ internal fun AirBridgeRoot() {
             }
             return true
         }
-        val local = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to link.port }
+        val local = Discovery.lookup(link.id) ?: lan
         if (local == null || local.second !in 1..65535) { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); return false }
         startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
         return true
