@@ -1,23 +1,21 @@
 package com.shazan.airbridge.ui.pairing
 
 import android.Manifest
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -56,11 +54,11 @@ import com.shazan.airbridge.ui.theme.ChipTone
 import com.shazan.airbridge.ui.theme.Dimens
 import com.shazan.airbridge.ui.theme.InfoRow
 import com.shazan.airbridge.ui.theme.PlatformAvatar
+import com.shazan.airbridge.ui.theme.PrimaryButton
 import com.shazan.airbridge.ui.theme.SecondaryButton
 import com.shazan.airbridge.ui.theme.SectionHeader
 import com.shazan.airbridge.ui.theme.StatusChip
 import com.shazan.airbridge.ui.theme.platformLabel
-import kotlinx.coroutines.launch
 
 /** Requests Nearby permissions; returns current grant state and a request function. */
 @Composable
@@ -75,6 +73,12 @@ internal fun rememberNearbyPermission(onResult: (Boolean) -> Unit = {}): Pair<Bo
 }
 // ---- Add a device ----
 
+/**
+ * One screen, one obvious thing to do: scan the QR code the other device shows. That works on one
+ * Wi-Fi, through the server, and from mobile data, and it needs no digits to compare. What is found
+ * on this network is listed below it; the rest (show a code, type an address, AirWeb) stays folded
+ * under "Other ways" until someone needs it.
+ */
 @Composable
 internal fun AddDeviceScreen(
     pairedIds: Set<String>,
@@ -106,12 +110,16 @@ internal fun AddDeviceScreen(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) onOpenScanner() else toast(ctx, ctx.getString(R.string.camera_needed))
     }
+    fun scan() {
+        if (granted(ctx, Manifest.permission.CAMERA)) onOpenScanner() else cameraLauncher.launch(Manifest.permission.CAMERA)
+    }
 
     val hostList = hosts.values.sortedBy { it.name.lowercase() }
     // A phone already listed on this Wi-Fi (faster) is not listed again under Nearby.
     val androidList = androids.filter { (it.peerId == null || it.peerId !in pairedIds) && it.peerId !in hosts.keys }
     var askAddress by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     if (showQr) {
         if (com.shazan.airbridge.connection.discovery.EmulatorHost.isEmulator) AlertDialog(
             onDismissRequest = { showQr = false },
@@ -126,39 +134,18 @@ internal fun AddDeviceScreen(
         title = stringResource(R.string.add_a_device),
         onBack = onBack,
         actions = { if (onBack == null) IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings)) } },
-        bottomBar = {
-            Row(Modifier.navigationBarsPadding().padding(Dimens.md), horizontalArrangement = Arrangement.spacedBy(Dimens.sm)) {
-                // No camera (a TV, #52): pair by picking the device and checking the digits, or let a phone scan "Show QR".
-                if (com.shazan.airbridge.app.Tv.hasCamera(ctx)) SecondaryButton(stringResource(R.string.scan_qr), icon = Icons.Outlined.QrCodeScanner, modifier = Modifier.weight(1f), onClick = {
-                    if (granted(ctx, Manifest.permission.CAMERA)) onOpenScanner() else cameraLauncher.launch(Manifest.permission.CAMERA)
-                })
-                SecondaryButton(stringResource(R.string.show_qr), icon = Icons.Outlined.QrCode2, modifier = Modifier.weight(1f), onClick = { showQr = true })
-            }
-        },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Dimens.sm)) {
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.sm)) {
             item {
                 Text(
                     stringResource(R.string.add_intro),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            item {
-                // The other device doesn't have the app: AirWeb works through any browser, nothing to pair.
-                AbCard(onClick = { ctx.startActivity(AirWebActivity.intent(ctx, emptyList())) }) {
-                    InfoRow(
-                        title = stringResource(R.string.airweb),
-                        subtitle = stringResource(R.string.airweb_card_sub),
-                        leading = {
-                            Box(Modifier.size(Dimens.avatar).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium),
-                                contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(Dimens.iconMd))
-                            }
-                        },
-                        trailing = { Text(stringResource(R.string.open), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) },
-                    )
-                }
+            // The one thing that always works: the code the other device shows carries everything.
+            // No camera (a TV, #52) has nothing to scan, so there it is only "Show QR".
+            if (com.shazan.airbridge.app.Tv.hasCamera(ctx)) item {
+                PrimaryButton(stringResource(R.string.scan_qr), icon = Icons.Outlined.QrCodeScanner, onClick = { scan() })
             }
             item { SectionHeader(stringResource(R.string.on_this_wifi)) }
             if (hostList.isEmpty()) item {
@@ -175,25 +162,6 @@ internal fun AddDeviceScreen(
                             if (isPaired) StatusChip(stringResource(R.string.paired), ChipTone.SUCCESS)
                             else Text(stringResource(R.string.pair), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary)
                         },
-                    )
-                }
-            }
-            item {
-                // Some networks hide devices from each other (and an emulator can't see the network at all):
-                // the other device can still dial this one directly.
-                val mine = remember { com.shazan.airbridge.connection.transport.LanHost.localAddresses() }
-                val port = com.shazan.airbridge.connection.transport.LanHost.port
-                AbCard(onClick = { askAddress = true }) {
-                    InfoRow(
-                        title = stringResource(R.string.connect_by_address),
-                        subtitle = when {
-                            // An emulator's address only exists inside the computer it runs on: nobody can dial it.
-                            com.shazan.airbridge.connection.discovery.EmulatorHost.isEmulator -> stringResource(R.string.by_address_emulator)
-                            mine.isNotEmpty() && port > 0 -> stringResource(R.string.by_address_mine, mine.first() + if (port != 47632) ":$port" else "")
-                            else -> stringResource(R.string.by_address_sub)
-                        },
-                        leading = { PlatformAvatar("") },
-                        trailing = { Text(stringResource(R.string.enter), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) },
                     )
                 }
             }
@@ -224,6 +192,54 @@ internal fun AddDeviceScreen(
                         leading = { PlatformAvatar("android") },
                         trailing = { Text(stringResource(R.string.pair), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) },
                     )
+                }
+            }
+            // Everything that is not "scan the code": folded away until needed.
+            item {
+                TextButton(onClick = { more = !more }) {
+                    Text(stringResource(R.string.more_ways))
+                    Icon(if (more) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(Dimens.iconSm))
+                }
+            }
+            if (more) {
+                item {
+                    SecondaryButton(stringResource(R.string.show_qr), icon = Icons.Outlined.QrCode2, onClick = { showQr = true })
+                }
+                item {
+                    // Some networks hide devices from each other (and an emulator can't see the network at all):
+                    // the other device can still dial this one directly.
+                    val mine = remember { com.shazan.airbridge.connection.transport.LanHost.localAddresses() }
+                    val port = com.shazan.airbridge.connection.transport.LanHost.port
+                    AbCard(onClick = { askAddress = true }) {
+                        InfoRow(
+                            title = stringResource(R.string.connect_by_address),
+                            subtitle = when {
+                                // An emulator's address only exists inside the computer it runs on: nobody can dial it.
+                                com.shazan.airbridge.connection.discovery.EmulatorHost.isEmulator -> stringResource(R.string.by_address_emulator)
+                                mine.isNotEmpty() && port > 0 -> stringResource(R.string.by_address_mine, mine.first() + if (port != 47632) ":$port" else "")
+                                else -> stringResource(R.string.by_address_sub)
+                            },
+                            leading = { PlatformAvatar("") },
+                            trailing = { Text(stringResource(R.string.enter), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) },
+                        )
+                    }
+                }
+                item {
+                    // The other device doesn't have the app: AirWeb works through any browser, nothing to pair.
+                    AbCard(onClick = { ctx.startActivity(AirWebActivity.intent(ctx, emptyList())) }) {
+                        InfoRow(
+                            title = stringResource(R.string.airweb),
+                            subtitle = stringResource(R.string.airweb_card_sub),
+                            leading = {
+                                Box(Modifier.size(Dimens.avatar).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(Dimens.iconMd))
+                                }
+                            },
+                            trailing = { Text(stringResource(R.string.open), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary) },
+                        )
+                    }
                 }
             }
             item { Spacer(Modifier.height(Dimens.md)) }
