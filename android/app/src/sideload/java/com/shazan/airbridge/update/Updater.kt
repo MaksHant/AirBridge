@@ -42,7 +42,9 @@ object Updater {
 
     private const val TAG = "AirBridge.Update"
     private const val PREF = "UPDATE_CHECK"
-    private const val HOME = "https://raw.githubusercontent.com/ShazanZaidii/AirBridge/updates/"
+    /** This fork's own catalogue: its builds carry changes the upstream app does not have, so an update must come
+     *  from here (and [UpdateList.newer] refuses anything that points at the upstream repository). */
+    private const val HOME = "https://raw.githubusercontent.com/MaksHant/AirBridge/updates/"
     private val ctx get() = ConnectionHub.app
     private val prefs get() = ctx.getSharedPreferences("AirBridgePrefs", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,7 +68,10 @@ object Updater {
         looked = true
         scope.launch {
             try {
-                val list = read(from + "updates.json"); val signature = String(read(from + "updates.json.sig"))
+                val list = read(from + "updates.json")
+                // The signature file is optional for this fork's own catalogue: an unsigned list from its repository
+                // is fine, the download is still checked (size, sha256) and Android checks the APK's signature.
+                val signature = try { String(read(from + "updates.json.sig")) } catch (_: Exception) { "" }
                 if (!UpdateList.genuine(list, signature)) { Log.w(TAG, "the list of versions is not signed by AirBridge: ignored"); return@launch }
                 found = UpdateList.newer(list, "android", BuildConfig.VERSION_NAME)
                 found?.let { _state.value = State.Ready(it.version, it.notes, it.size) }
