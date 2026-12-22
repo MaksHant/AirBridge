@@ -319,6 +319,9 @@ final class RelayAuto {
         busy = true
         defer { busy = false }
 
+        // A pipe that died (the relay restarted, the network changed) is no pipe at all: announce again.
+        if hosting && !PeerManager.shared.relayHostAlive() { hosting = false }
+
         if !hosting {
             do {
                 let room = try await Relay.here(id: Identity.id)
@@ -331,10 +334,11 @@ final class RelayAuto {
         }
 
         // Only the device with the smaller id dials, so two devices never dial each other at once.
+        // The peer is known, so the key we share authenticates the session: no digits to compare.
         for p in PeerStore.shared.all() where p.id < Identity.id {
             if PeerManager.shared.hasReady(p.id) { continue }
             if let room = try? await Relay.find(id: p.id) {
-                PeerManager.shared.joinRelay(room)
+                PeerManager.shared.joinRelay(room, peerId: p.id)
             }
         }
     }
