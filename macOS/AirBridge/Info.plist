@@ -48,7 +48,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Send text with AirBridge</string>
+				<string>Send selection with AirBridge</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>sendTextWithAirBridge</string>
@@ -57,6 +57,8 @@
 			<key>NSSendTypes</key>
 			<array>
 				<string>public.plain-text</string>
+				<string>public.tiff</string>
+				<string>public.png</string>
 			</array>
 		</dict>
 	</array>
