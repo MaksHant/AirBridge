@@ -24,6 +24,7 @@ import com.shazan.airbridge.connection.PeerStatus
 import com.shazan.airbridge.connection.pairing.PairStore
 import com.shazan.airbridge.connection.pairing.PairedPeer
 import com.shazan.airbridge.connection.transport.NearbyTransport
+import com.shazan.airbridge.connection.transport.RelayAuto
 import com.shazan.airbridge.connection.transport.WsClient
 import com.shazan.airbridge.share.DirectShare
 import com.shazan.airbridge.ui.common.toast
@@ -74,7 +75,9 @@ class AirBridgeService : Service() {
          */
         fun shouldRun(ctx: Context): Boolean =
             PairStore.anyWanted() || ConnectionHub.isPairing() || ConnectionHub.hasLiveSessions() || NearbyTransport.isBusy() ||
-                ctx.getSharedPreferences("AirBridgePrefs", Context.MODE_PRIVATE).getBoolean(NearbyTransport.PREF_VISIBLE, false)
+                ctx.getSharedPreferences("AirBridgePrefs", Context.MODE_PRIVATE).getBoolean(NearbyTransport.PREF_VISIBLE, false) ||
+                // "Connect through my server" is on: this phone has to stay online on the relay to be reachable at all.
+                RelayAuto.isOn(ctx)
 
         fun start(ctx: Context, action: String? = null) {
             try {
