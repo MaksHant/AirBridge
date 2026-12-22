@@ -346,11 +346,13 @@ final class RelayAuto {
     }
 }
 
-/// Settings: server address, its key, and the one switch that turns all of it on.
+/// Settings: server address, its key, and the one switch that turns all of it on - plus the clipboard,
+/// which goes out only when the user asks for it.
 struct RelaySettingsSection: View {
     @AppStorage(Relay.addressKey) private var address = ""
     @AppStorage(Relay.keyKey) private var key = ""
     @AppStorage(Relay.onKey) private var on = false
+    @AppStorage(ClipboardSync.autoSendKey) private var clipAuto = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.xs) {
@@ -363,6 +365,16 @@ struct RelaySettingsSection: View {
             SecureField(tr("Server key"), text: $key)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
+            Divider().padding(.vertical, Theme.xs)
+            // The clipboard: automatic sending is off, so nothing leaves this Mac unless the button below is
+            // pressed (or the switch is turned on by hand).
+            SettingToggleRow(icon: "doc.on.clipboard", title: "Буфер обмена: отправлять скопированное само",
+                             hint: "Выключено — ничего не уходит, пока не нажмёшь «Отправить»", isOn: $clipAuto)
+            SettingActionRow(icon: "paperplane", title: "Отправить буфер сейчас",
+                             hint: "Что сейчас в буфере — на подключённые устройства", action: "Отправить") {
+                let sent = ClipboardSync.shared.sendCurrent()
+                AppModel.shared.notice(sent ? "Буфер отправлен" : "В буфере нечего отправить")
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
