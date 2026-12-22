@@ -337,6 +337,8 @@ final class RelayAuto {
         // The peer is known, so the key we share authenticates the session: no digits to compare.
         for p in PeerStore.shared.all() where p.id < Identity.id {
             if PeerManager.shared.hasReady(p.id) { continue }
+            // Announces itself on this Wi-Fi right now: the local network is the road to take, not the server.
+            if AppModel.shared.hosts.contains(where: { $0.id == p.id }) { continue }
             if let room = try? await Relay.find(id: p.id) {
                 PeerManager.shared.joinRelay(room, peerId: p.id)
             }
