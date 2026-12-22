@@ -130,7 +130,7 @@ struct SettingActionRow: View {
     }
 }
 
-/// The tabs of the menu's Settings.
+/// The tabs of Settings.
 enum SettingsTab: String, CaseIterable {
     case general, computers, phone, screenTime
     var title: String {
@@ -143,7 +143,7 @@ enum SettingsTab: String, CaseIterable {
     }
 }
 
-/// Three-way tab switch in the style of "Ring on this Mac": the highlight slides between the tabs.
+/// Tab switch: the highlight slides between the tabs.
 struct SettingsTabs: View {
     @Binding var selection: String
     @Namespace private var pill
@@ -207,9 +207,6 @@ struct TransferCornerRow: View {
 // MARK: - Relay: the setting, and the "over the internet" flow
 
 extension Relay {
-    /// True when the relay answers its health check.
-    func self_check() async -> Bool { false }
-
     static func reachable() async -> Bool {
         let raw = address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !raw.isEmpty, let url = URL(string: raw + "/v1/health") else { return false }
@@ -218,66 +215,6 @@ extension Relay {
         guard let (_, response) = try? await URLSession.shared.data(for: req),
               let code = (response as? HTTPURLResponse)?.statusCode else { return false }
         return code == 200
-    }
-}
-
-/// One dialog: room name, PIN, and two ways in. Creating a room makes us the host (we listen);
-/// joining makes us the client (we dial) and then the 6 digits are confirmed as usual.
-@MainActor
-final class RelayFlow {
-    static let shared = RelayFlow()
-
-    func show() {
-        let alert = NSAlert()
-        alert.messageText = tr("Connect over the internet")
-        alert.informativeText = tr("Create a room, or join one with its name and PIN.")
-
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 58))
-        let nameField = NSTextField(frame: NSRect(x: 0, y: 32, width: 280, height: 22))
-        nameField.placeholderString = tr("Room name")
-        let pinField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 22))
-        pinField.placeholderString = tr("6-digit PIN")
-        box.addSubview(nameField)
-        box.addSubview(pinField)
-        alert.accessoryView = box
-        alert.addButton(withTitle: tr("Create room"))
-        alert.addButton(withTitle: tr("Join"))
-        alert.addButton(withTitle: tr("Cancel"))
-
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runModal()
-        let creating = answer == .alertFirstButtonReturn
-        let joining = answer == .alertSecondButtonReturn
-        guard creating || joining else { return }
-
-        let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pin = pinField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { note(tr("Enter a room name")); return }
-        guard pin.count == 6 else { note(tr("The PIN is 6 digits")); return }
-
-        Task {
-            do {
-                if creating {
-                    let room = try await Relay.createRoom(name: name, pin: pin)
-                    PeerManager.shared.acceptRelay(room)
-                    note(tr("Room {0} is open. Its PIN is {1} — enter the same on the other device.", name, pin))
-                } else {
-                    let room = try await Relay.joinRoom(name: name, pin: pin)
-                    PeerManager.shared.joinRelay(room)
-                    note(tr("Connecting… both devices should show the same 6 digits."))
-                }
-            } catch {
-                note(error.localizedDescription)
-            }
-        }
-    }
-
-    private func note(_ text: String) {
-        let a = NSAlert()
-        a.messageText = text
-        a.addButton(withTitle: tr("OK"))
-        NSApp.activate(ignoringOtherApps: true)
-        a.runModal()
     }
 }
 
@@ -346,41 +283,190 @@ final class RelayAuto {
     }
 }
 
-/// Settings: server address, its key, and the one switch that turns all of it on - plus the clipboard, which
-/// goes out only when the user asks for it, and the shortcut that sends the selection from any app.
+/// Settings › "my server": its address, its key and the switch. Few lines, because the rest is automatic.
 struct RelaySettingsSection: View {
     @AppStorage(Relay.addressKey) private var address = ""
     @AppStorage(Relay.keyKey) private var key = ""
     @AppStorage(Relay.onKey) private var on = false
-    @AppStorage(ClipboardSync.autoSendKey) private var clipAuto = false
+    @AppStorage(ClipboardSync.autoSendKey) private var clipAuto = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "globe", title: tr("Connect through my server"),
-                             hint: tr("For when the devices are not on the same Wi-Fi"), isOn: $on)
+            SettingToggleRow(icon: "globe", title: "Соединяться через мой сервер",
+                             hint: "Когда устройства не в одной сети Wi-Fi", isOn: $on)
                 .onChange(of: on) { _, v in RelayAuto.shared.setOn(v) }
-            TextField(tr("https://relay.example.com"), text: $address)
+            TextField("https://relay.example.com", text: $address)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
-            SecureField(tr("Server key"), text: $key)
+            SecureField("Ключ сервера", text: $key)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
             Divider().padding(.vertical, Theme.xs)
-            // The clipboard: automatic sending is off, so nothing leaves this Mac unless the button below is
-            // pressed (or the switch is turned on by hand).
             SettingToggleRow(icon: "doc.on.clipboard", title: "Буфер обмена: отправлять скопированное само",
-                             hint: "Выключено — ничего не уходит, пока не нажмёшь «Отправить»", isOn: $clipAuto)
+                             hint: "Включено — всё скопированное здесь уходит на устройства", isOn: $clipAuto)
             SettingActionRow(icon: "paperplane", title: "Отправить буфер сейчас",
                              hint: "Что сейчас в буфере — на подключённые устройства", action: "Отправить") {
                 let sent = ClipboardSync.shared.sendCurrent()
                 AppModel.shared.notice(sent ? "Буфер отправлен" : "В буфере нечего отправить")
             }
             Divider().padding(.vertical, Theme.xs)
-            // "Send the selection with a shortcut": ⌃⌥C by default, any combination can be recorded.
             SendHotkeyRow()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+// MARK: - Settings as a window of its own
+
+/// All of AirBridge's settings in one window, in four tabs: the panel in the menu bar keeps only the things
+/// one reaches for every day (devices, transfers, mirroring, the QR code).
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @AppStorage("MenuSettingsTab") private var settingsTab = SettingsTab.general.rawValue
+    @AppStorage(DropSettings.dockEnabledKey) private var dockEnabled = true
+    @AppStorage(DropSettings.autoHideKey) private var autoHideCards = true
+    @AppStorage(Updater.checkKey) private var updateCheck = true
+    @AppStorage(PhoneNotifSettings.showNotifsKey) private var showPhoneNotifs = true
+    @AppStorage(MacNotifSource.shareKey) private var shareMacNotifs = true
+    @AppStorage(PhoneNotifSettings.showCallsKey) private var showPhoneCalls = true
+    @AppStorage(PhoneNotifSettings.soundsKey) private var phoneSounds = true
+    @AppStorage(DevicePowerSources.showKey) private var showPhoneBattery = true
+    @AppStorage(ScreenTimeHub.trackKey) private var trackScreenTime = true
+    @AppStorage("castCaptureKeyboard") private var castCapture = true
+    @AppStorage("castKeyStyle") private var castKeyStyle = "home"
+
+    var body: some View {
+        let tab = SettingsTab(rawValue: settingsTab) ?? .general
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SettingsTabs(selection: $settingsTab)
+                    .padding(.bottom, Theme.xs)
+                switch tab {
+                case .general:
+                    dropSettingsSection
+                    RelaySettingsSection()
+                    if !model.screenCaptureAllowed {
+                        Button { model.requestScreenCapture() } label: {
+                            Label(tr("Let phones show this Mac's screen…"), systemImage: "rectangle.on.rectangle")
+                        }
+                    }
+                    Divider().padding(.vertical, Theme.xs)
+                    HotkeySettingsRow()
+                case .computers: castKeyboardSection
+                case .phone: phoneSettingsSection
+                case .screenTime: screenTimeSettingsSection
+                }
+            }
+            .buttonStyle(MenuRowButtonStyle())
+            .padding(Theme.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: 460, height: 560)
+    }
+
+    private var dropSettingsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            SettingToggleRow(icon: "tray.and.arrow.down", title: tr("Drop dock"),
+                             hint: tr("Drag files to the menu bar icon to send them"), isOn: $dockEnabled)
+            SettingToggleRow(icon: "clock.arrow.circlepath", title: tr("Tidy up finished transfers"),
+                             hint: tr("Hide their cards after 5 seconds"), isOn: $autoHideCards)
+                .onChange(of: autoHideCards) { TransferHUD.shared.settingsChanged() }
+            TransferCornerRow()
+            SettingToggleRow(icon: "arrow.down.circle", title: tr("Tell me about new versions"),
+                             hint: tr("Looks when AirBridge starts. Nothing about you or this Mac is sent"), isOn: $updateCheck)
+                .onChange(of: updateCheck) { updateCheck ? Updater.shared.look() : Updater.shared.later() }
+            SettingToggleRow(icon: "power", title: tr("Open at login"), hint: tr("Phones reconnect and screen time counts from the start"),
+                             isOn: Binding(get: { LoginItem.isOn }, set: { LoginItem.set($0) }))
+            LanguageRow()
+            SettingActionRow(icon: "keyboard", title: tr("Tips and shortcuts"), hint: tr("What AirBridge can do, and the keys for it"),
+                             action: tr("Open")) { TipsWindow.shared.show() }
+            SettingActionRow(icon: "checklist", title: tr("Set up AirBridge"), hint: tr("Permissions, widgets and pairing, step by step"),
+                             action: tr("Open")) { SetupGuideWindow.shared.show() }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Theme.xs)
+    }
+
+    private var castKeyboardSection: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            SettingToggleRow(icon: "keyboard", title: tr("Capture keyboard in full screen"),
+                             hint: tr("⌘Tab, ⌘Space and every shortcut go to the computer you're controlling"), isOn: $castCapture)
+            SettingToggleRow(icon: "command", title: tr("Shortcuts like this Mac"),
+                             hint: tr("⌘C copies on Windows and Linux too; off: keys as printed"),
+                             isOn: Binding(get: { castKeyStyle == "home" }, set: { castKeyStyle = $0 ? "home" : "printed" }))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Theme.xs)
+    }
+
+    private var phoneSettingsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            SettingToggleRow(icon: "bell.badge", title: tr("Phone notifications"), hint: tr("Show them on this Mac"), isOn: $showPhoneNotifs)
+            SettingToggleRow(icon: "bell.and.waves.left.and.right", title: tr("This Mac's notifications"),
+                             hint: MacNotifSource.readable ? tr("Show them on your other computers") : tr("Show them on your other computers (needs Full Disk Access)"),
+                             isOn: $shareMacNotifs)
+                .onChange(of: shareMacNotifs) { _, _ in MacNotifSource.shared.settingsChanged() }
+            SettingToggleRow(icon: "phone", title: tr("Phone calls"), hint: tr("See and answer calls here"), isOn: $showPhoneCalls)
+            RingModeSetting().disabled(!showPhoneCalls).opacity(showPhoneCalls ? 1 : 0.45)
+            SettingToggleRow(icon: "speaker.wave.2", title: tr("Sounds"), hint: tr("Play a sound for phone notifications"),
+                             isOn: $phoneSounds, enabled: showPhoneNotifs || showPhoneCalls)
+            SettingToggleRow(icon: "battery.75percent", title: tr("Phone battery"), hint: tr("List it in the Batteries widget"),
+                             isOn: $showPhoneBattery)
+                .onChange(of: showPhoneBattery) { _, _ in DevicePowerSources.shared.refresh() }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Theme.xs)
+    }
+
+    private var screenTimeSettingsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            SettingToggleRow(icon: "hourglass", title: tr("This Mac's screen time"), hint: tr("Count it for the AirBridge widget"),
+                             isOn: $trackScreenTime)
+                .onChange(of: trackScreenTime) { _, _ in LocalScreenTime.shared.settingChanged() }
+            SettingActionRow(icon: "clock.arrow.circlepath", title: tr("This Mac's past screen time"),
+                             hint: LocalScreenTime.shared.historyAvailable ? tr("Read from macOS's own records") : tr("Needs Full Disk Access to fill in the whole day"),
+                             action: LocalScreenTime.shared.historyAvailable ? tr("On") : tr("Turn on")) {
+                if !LocalScreenTime.shared.historyAvailable,
+                   let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                    NSWorkspace.shared.open(url)
+                }
+                LocalScreenTime.shared.refreshHistory(force: true)
+            }
+            SettingActionRow(icon: "chart.bar.xaxis", title: tr("Screen Time"), hint: tr("Every device, day by day"), action: tr("Open")) {
+                ScreenTimeWindow.shared.show()
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, Theme.xs)
+    }
+}
+
+/// The window that holds [SettingsView]: opened by the button in the menu bar panel (and by ⌘, when the app is
+/// in front). One window, brought forward every time.
+@MainActor final class SettingsWindow: NSObject, NSWindowDelegate {
+    static let shared = SettingsWindow()
+    private var window: NSWindow?
+
+    func show() {
+        AppWindows.closeMenuPanel()
+        if window == nil {
+            let host = NSHostingView(rootView: LanguageRoot { SettingsView(model: .shared) })
+            host.sizingOptions = []
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 560),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                             backing: .buffered, defer: false)
+            w.title = tr("Settings")
+            w.isReleasedWhenClosed = false
+            w.contentView = host
+            w.delegate = self
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) { window = nil }
 }
