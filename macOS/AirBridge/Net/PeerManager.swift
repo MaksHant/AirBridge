@@ -517,10 +517,10 @@ nonisolated final class PeerManager: PeerTransport, @unchecked Sendable {
         let storedIds = Set(stored.map(\.id))
         let devices = stored.map { p in
             // The second line of a connected row only says "Connected", which never says which road the
-            // traffic takes: one that goes through the relay says so next to the name, in two short words
+            // traffic takes: one that goes through the relay says so next to the name, in one short word
             // so a long device name still fits the row.
             let relay = ready[p.id] != nil && throughRelay(p.id)
-            let name = relay ? "\(p.name) · \(tr("via server"))" : p.name
+            let name = relay ? "\(p.name) · сервер" : p.name
             return DeviceRow(id: p.id, name: name, plat: p.plat, connected: ready[p.id] != nil,
                              outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
         }.sorted { a, b in // connected ones first everywhere, then by name
