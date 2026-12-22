@@ -9,4 +9,5 @@
     <string name="relay_state_connecting">Объявляюсь на сервере…</string>
     <string name="relay_state_waiting">На сервере, жду ваши устройства</string>
     <string name="relay_state_error">Сервер не ответил: %1$s</string>
+    <string name="pair_relay_failed">Не удалось связаться с этим устройством через сервер (%1$s). На нём должен быть включён «Мой сервер», и у обоих должен совпадать адрес и ключ.</string>
 </resources>
