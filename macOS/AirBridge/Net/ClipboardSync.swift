@@ -6,8 +6,9 @@ import CryptoKit
     static let shared = ClipboardSync()
 
     /// Settings › "what is copied on this Mac goes to my devices". Off by default here: nothing leaves this
-    /// Mac by itself unless the user turns it on. Sending on demand works either way ([sendCurrent]):
-    /// the "Send the clipboard now" button, and an iPhone that asks with `clip_request`.
+    /// Mac by itself unless the user turns it on. Sending on demand works either way ([sendCurrent],
+    /// [sendText]): the "Send the clipboard now" button, right-click → Services, and an iPhone that asks
+    /// with `clip_request`.
     nonisolated static let autoSendKey = "AirBridge.clipAutoSend"
     nonisolated static var autoSend: Bool { UserDefaults.standard.object(forKey: autoSendKey) as? Bool ?? false }
 
@@ -70,14 +71,16 @@ import CryptoKit
             if types.contains(.png) || types.contains(.tiff) { sendImage(from: pb); return true }
             return false
         }
-        let h = ClipboardSync.hash(text)
-        if h == lastReceivedHash || h == lastSentHash { return false }
-        guard ClipboardSync.passesFilters(text) else { return false }
-        guard text.utf8.count <= Proto.clipMaxBytes else {
-            AppModel.shared.notice(tr("Clipboard too large to sync (over 512 KB)"))
-            return false
-        }
-        lastSentHash = h
+        return sendText(text)
+    }
+
+    /// Send this text to every connected device as if it had been copied here, without touching the pasteboard:
+    /// the "Send the clipboard now" button and right-click → Services → "Send text with AirBridge".
+    /// False when nobody is connected, or the text is filtered or too big.
+    @discardableResult
+    func sendText(_ text: String) -> Bool {
+        guard !text.isEmpty, ClipboardSync.passesFilters(text), text.utf8.count <= Proto.clipMaxBytes else { return false }
+        lastSentHash = ClipboardSync.hash(text)
         PeerManager.shared.broadcastClip(["t": "clip", "kind": "text", "text": text, "ts": Proto.nowMs()])
         return true
     }
@@ -187,5 +190,23 @@ import CryptoKit
             }
         }
         return true
+    }
+}
+
+// MARK: - Right-click → Services → "Send text with AirBridge"
+
+/// The text selected in any app, sent to the connected devices as a clipboard push - the same thing as
+/// pressing "Send the clipboard now", but for the selection only. The pasteboard is not touched, and
+/// nothing goes out unless the user picked this menu item (Info.plist: NSServices, NSMessage
+/// `sendTextWithAirBridge`, NSSendTypes public.plain-text).
+extension AppDelegate {
+    @objc func sendTextWithAirBridge(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        guard let text = pboard.string(forType: .string), !text.isEmpty else {
+            error.pointee = "No text" as NSString
+            return
+        }
+        var sent = false
+        onMain { sent = ClipboardSync.shared.sendText(text) }
+        if !sent { error.pointee = "No device is connected" as NSString }
     }
 }
