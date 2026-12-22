@@ -6,4 +6,7 @@
     <string name="relay_address">Адрес сервера</string>
     <string name="relay_address_hint">https://relay.example.com</string>
     <string name="relay_key">Ключ сервера</string>
+    <string name="relay_state_connecting">Объявляюсь на сервере…</string>
+    <string name="relay_state_waiting">На сервере, жду ваши устройства</string>
+    <string name="relay_state_error">Сервер не ответил: %1$s</string>
 </resources>
