@@ -39,7 +39,11 @@ import SwiftUI
 
     // MARK: hot key
 
-    func start() { registerHotKey() }
+    func start() {
+        registerHotKey()
+        // The "send the selection" shortcut lives next to this one and is started with it.
+        SendHotkey.shared.start()
+    }
 
     /// Re-read the shortcut from settings and (re)install it. Call after the user changes it.
     func reload() { registerHotKey() }
@@ -183,6 +187,82 @@ import SwiftUI
             43:",",47:".",44:"/",41:";",39:"'",33:"[",30:"]",42:"\\",50:"`",27:"-",24:"=",
         ]
         return map[code] ?? "key \(code)"
+    }
+}
+
+/// "Send the selection": a second global shortcut (⌃⌥⌘S by default) that works in any app - Telegram included,
+/// where the context menu is the app's own and cannot be extended. It presses ⌘C for you, takes what the app put
+/// on the pasteboard (text, a picture or copied files) and offers the connected devices: one - it goes there
+/// at once, several - a list to pick from. The copy stays on the pasteboard, exactly as if ⌘C had been pressed.
+@MainActor final class SendHotkey: NSObject {
+    static let shared = SendHotkey()
+
+    static let enabledKey = "SendHotkeyEnabled"
+    static let keyCodeKey = "SendHotkeyKeyCode"
+    static let modsKey = "SendHotkeyCarbonMods"
+    /// Default: ⌃⌥⌘S.
+    static let defaultKeyCode = UInt32(kVK_ANSI_S)
+    static let defaultMods = UInt32(controlKey | optionKey | cmdKey)
+
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
+
+    var enabled: Bool {
+        if UserDefaults.standard.object(forKey: Self.enabledKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: Self.enabledKey)
+    }
+    var keyCode: UInt32 {
+        UserDefaults.standard.object(forKey: Self.keyCodeKey) == nil ? Self.defaultKeyCode : UInt32(UserDefaults.standard.integer(forKey: Self.keyCodeKey))
+    }
+    var carbonMods: UInt32 {
+        UserDefaults.standard.object(forKey: Self.modsKey) == nil ? Self.defaultMods : UInt32(UserDefaults.standard.integer(forKey: Self.modsKey))
+    }
+
+    func start() { register() }
+
+    private func register() {
+        if let h = hotKeyRef { UnregisterEventHotKey(h); hotKeyRef = nil }
+        if let h = handlerRef { RemoveEventHandler(h); handlerRef = nil }
+        guard enabled else { return }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+            guard let userData else { return noErr }
+            let me = Unmanaged<SendHotkey>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async { me.fire() }
+            return noErr
+        }, 1, &eventType, selfPtr, &handlerRef)
+        let id = EventHotKeyID(signature: OSType(0x41425253 /* "ABRS" */), id: 2)
+        RegisterEventHotKey(keyCode, carbonMods, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    /// ⌘C on the frontmost app, then whatever it copied goes to the device the user picks.
+    private func fire() {
+        let pb = NSPasteboard.general
+        let before = pb.changeCount
+        let src = CGEventSource(stateID: .combinedSessionState)
+        let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true)
+        down?.flags = .maskCommand
+        let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false)
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard pb.changeCount != before else { NSSound.beep(); return } // nothing was selected
+            let png = pb.data(forType: .png) ?? pb.data(forType: .tiff).flatMap { ClipSend.png(from: $0) }
+            let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            let text = pb.string(forType: .string)
+            if let png {
+                ClipSend.pick(cap: "clip_media") { id in ClipSend.image(png, to: id) }
+            } else if !urls.isEmpty {
+                ClipSend.pick(cap: "xfer") { id in PeerManager.shared.sendFiles(urls, to: id, cleanup: nil) }
+            } else if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                ClipSend.pick(cap: "clip") { id in ClipSend.text(clean, to: id) }
+            } else {
+                NSSound.beep()
+            }
+        }
     }
 }
 
