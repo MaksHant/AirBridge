@@ -24,4 +24,5 @@
     <string name="chan_wifi">Wi-Fi</string>
     <string name="chan_relay">through my server</string>
     <string name="chan_nearby">Nearby</string>
+    <string name="send_to_airbridge">Send to AirBridge</string>
 </resources>
