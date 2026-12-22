@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">Мой сервер</string>
+    <string name="relay_switch">Соединяться через мой сервер</string>
+    <string name="relay_switch_sub">Когда устройства не в одной сети Wi-Fi</string>
+    <string name="relay_address">Адрес сервера</string>
+    <string name="relay_address_hint">https://relay.example.com</string>
+    <string name="relay_key">Ключ сервера</string>
+</resources>
