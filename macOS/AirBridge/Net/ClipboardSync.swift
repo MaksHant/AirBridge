@@ -75,7 +75,7 @@ import CryptoKit
     }
 
     /// Send this text to every connected device as if it had been copied here, without touching the pasteboard:
-    /// the "Send the clipboard now" button and right-click → Services → "Send text with AirBridge".
+    /// the "Send the clipboard now" button and right-click → Services → "Send selection with AirBridge".
     /// False when nobody is connected, or the text is filtered or too big.
     @discardableResult
     func sendText(_ text: String) -> Bool {
@@ -193,20 +193,71 @@ import CryptoKit
     }
 }
 
-// MARK: - Right-click → Services → "Send text with AirBridge"
+// MARK: - Sending on demand to one chosen device
 
-/// The text selected in any app, sent to the connected devices as a clipboard push - the same thing as
-/// pressing "Send the clipboard now", but for the selection only. The pasteboard is not touched, and
-/// nothing goes out unless the user picked this menu item (Info.plist: NSServices, NSMessage
-/// `sendTextWithAirBridge`, NSSendTypes public.plain-text).
-extension AppDelegate {
-    @objc func sendTextWithAirBridge(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
-        guard let text = pboard.string(forType: .string), !text.isEmpty else {
-            error.pointee = "No text" as NSString
+/// What right-click → Services ("Send selection with AirBridge") uses: text or an image, to the device the
+/// user picks (straight away when only one is connected).
+@MainActor enum ClipSend {
+    /// Devices that can take it. One - it goes there; several - a list to pick from; none - a notice.
+    static func pick(cap: String, then: @escaping (String) -> Void) {
+        let peers = PeerManager.shared.peers().filter { $0.caps.contains(cap) }
+        guard !peers.isEmpty else {
+            AppModel.shared.notice("Нет подключённых устройств")
             return
         }
-        var sent = false
-        onMain { sent = ClipboardSync.shared.sendText(text) }
-        if !sent { error.pointee = "No device is connected" as NSString }
+        if peers.count == 1 { then(peers[0].id); return }
+        let alert = NSAlert()
+        alert.messageText = "Отправить на"
+        let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
+        pop.addItems(withTitles: peers.map(\.name))
+        alert.accessoryView = pop
+        alert.addButton(withTitle: "Отправить")
+        alert.addButton(withTitle: "Отмена")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            let i = pop.indexOfSelectedItem
+            if peers.indices.contains(i) { then(peers[i].id) }
+        }
+    }
+
+    static func text(_ text: String, to peerId: String) {
+        guard text.utf8.count <= Proto.clipMaxBytes else {
+            AppModel.shared.notice(tr("Clipboard too large to sync (over 512 KB)"))
+            return
+        }
+        _ = PeerManager.shared.send(to: peerId, ["t": "clip", "kind": "text", "text": text, "ts": Proto.nowMs()])
+    }
+
+    /// An image picked in an app (Safari, Preview, Photos…): sent as a file, so it lands in the phone's
+    /// received files where it can be opened, instead of silently replacing its clipboard.
+    static func image(_ png: Data, to peerId: String) {
+        guard let file = ClipboardInbox.outFile(named: "clipboard.png", data: png) else { return }
+        PeerManager.shared.sendFiles([file], to: peerId) { ClipboardInbox.discard(file) }
+    }
+
+    static func png(from tiff: Data) -> Data? {
+        NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+    }
+}
+
+// MARK: - Right-click → Services → "Send selection with AirBridge"
+
+/// The text or the picture selected in any app, sent to the device the user picks. The pasteboard is not
+/// touched, and nothing goes out unless the user picked this menu item (Info.plist: NSServices, NSMessage
+/// `sendTextWithAirBridge`, NSSendTypes public.plain-text, public.tiff, public.png).
+extension AppDelegate {
+    @objc func sendTextWithAirBridge(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        let text = pboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let png = pboard.data(forType: .png) ?? pboard.data(forType: .tiff).flatMap { ClipSend.png(from: $0) }
+        guard png != nil || (text?.isEmpty == false) else {
+            error.pointee = "Nothing to send" as NSString
+            return
+        }
+        onMain {
+            ClipSend.pick(cap: png == nil ? "clip" : "clip_media") { peerId in
+                if let png { ClipSend.image(png, to: peerId) }
+                else if let text, !text.isEmpty { ClipSend.text(text, to: peerId) }
+            }
+        }
     }
 }
