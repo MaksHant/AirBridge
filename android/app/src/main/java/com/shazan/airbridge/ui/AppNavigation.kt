@@ -47,6 +47,8 @@ import com.shazan.airbridge.connection.pairing.PairLink
 import com.shazan.airbridge.connection.pairing.PairStore
 import com.shazan.airbridge.connection.session.PairMode
 import com.shazan.airbridge.connection.transport.NearbyTransport
+import com.shazan.airbridge.connection.transport.Relay
+import com.shazan.airbridge.connection.transport.RelayAuto
 import com.shazan.airbridge.connection.transport.WsClient
 import com.shazan.airbridge.debug.LinkDebugScreen
 import com.shazan.airbridge.isVpnActive
@@ -165,19 +167,36 @@ internal fun AirBridgeRoot() {
         WsClient.pair(host, port, id, mode, name, plat)
     }
 
-    /** Shared by the QR scanner and opened `airbridge://pair` links. Returns true if pairing started. */
+    /**
+     * Shared by the QR scanner and opened `airbridge://pair` links. Returns true if pairing started.
+     *
+     * With "connect through my server" on, the code is enough from any network: the phone and the computer
+     * meet on the relay (by the id and the one-time secret the code carries), so there is no address to
+     * reach and no shared Wi-Fi to be on. Only when the computer is not on the relay does it fall back to
+     * dialling the address from the code on the local network.
+     */
     fun handlePairLink(raw: String): Boolean {
         val link = PairLink.parse(raw)
-        val addr = link?.let { Discovery.lookup(it.id) ?: it.addr?.let { a -> a to it.port } }
-        return when {
-            link == null -> { toast(ctx, ctx.getString(R.string.not_a_pairing_code)); false }
-            addr == null || addr.second !in 1..65535 -> { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); false }
-            else -> {
-                screen = Screen.ADD
-                startPair(link.name, link.plat, addr.first, addr.second, link.id, PairMode.Qr(link.secret))
-                true
+        if (link == null) { toast(ctx, ctx.getString(R.string.not_a_pairing_code)); return false }
+        pairError = null
+        screen = Screen.ADD
+        if (RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()) {
+            AirBridgeService.start(ctx)
+            Relay.pairThroughRelay(ctx, link.id, link.secret, link.name, link.plat) { err ->
+                val addr = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to it.port }
+                if (addr != null && addr.second in 1..65535) {
+                    startPair(link.name, link.plat, addr.first, addr.second, link.id, PairMode.Qr(link.secret))
+                } else {
+                    pairError = PairError(ctx.getString(R.string.pair_relay_failed, err))
+                    AirBridgeService.stopIfIdle(ctx)
+                }
             }
+            return true
         }
+        val addr = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to it.port }
+        if (addr == null || addr.second !in 1..65535) { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); return false }
+        startPair(link.name, link.plat, addr.first, addr.second, link.id, PairMode.Qr(link.secret))
+        return true
     }
 
     val openedLink by pendingPairLink
