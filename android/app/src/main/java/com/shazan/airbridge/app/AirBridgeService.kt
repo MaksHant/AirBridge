@@ -18,6 +18,7 @@ import com.shazan.airbridge.clipboard.ClipboardSync
 import com.shazan.airbridge.clipboard.SyncActivity
 import com.shazan.airbridge.clipboard.bubble.BubbleController
 import com.shazan.airbridge.clipboard.bubble.FloatingBubble
+import com.shazan.airbridge.connection.Channel
 import com.shazan.airbridge.connection.ConnectionHub
 import com.shazan.airbridge.connection.DeviceOrder
 import com.shazan.airbridge.connection.PeerStatus
@@ -219,7 +220,11 @@ class AirBridgeService : Service() {
     }
 
     private fun buildNotification(peers: List<PairedPeer>, status: Map<String, PeerStatus>): Notification {
-        val connected = peers.filter { status[it.id] == PeerStatus.CONNECTED }.map { it.name }
+        // The road each device is reached by right now, so the notification says "Pixel 9 · through my server".
+        val connected = peers.filter { status[it.id] == PeerStatus.CONNECTED }.map { p ->
+            val channel = Channel.labelOf(this, p.id)
+            if (channel.isNullOrEmpty()) p.name else "${p.name} · $channel"
+        }
         val (title, text) = when {
             connected.isNotEmpty() -> getString(R.string.st_connected) to connected.joinToString(", ")
             peers.any { it.disconnectedBy == null } -> getString(R.string.svc_waiting) to resources.getQuantityString(R.plurals.svc_paired_none, peers.size, peers.size)
