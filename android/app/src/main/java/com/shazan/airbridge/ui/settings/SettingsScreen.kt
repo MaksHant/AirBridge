@@ -180,6 +180,8 @@ internal fun SettingsScreen(tab: Boolean, onBack: () -> Unit, onOpenLinkDebug: (
                     if (it) WsClient.retryAllNow(unpause = true)
                 })
             }
+            // "Connect through my server": the same simple switch the Mac has, no rooms to type.
+            RelaySection()
 
             // The floating bubble is something to tap on a phone's screen.
             if (!tv) SectionHeader(stringResource(R.string.clipboard))
