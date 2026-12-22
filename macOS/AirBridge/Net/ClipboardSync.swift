@@ -1,16 +1,16 @@
 import AppKit
+import Carbon.HIToolbox
 import CryptoKit
 
 /// Clipboard sync (§5, §5.1): text, images and files, local filters, echo suppression, no relaying.
 @MainActor final class ClipboardSync {
     static let shared = ClipboardSync()
 
-    /// Settings › "what is copied on this Mac goes to my devices". Off by default here: nothing leaves this
-    /// Mac by itself unless the user turns it on. Sending on demand works either way ([sendCurrent],
-    /// [sendText]): the "Send the clipboard now" button, right-click → Services, and an iPhone that asks
-    /// with `clip_request`.
+    /// Settings › "what is copied on this Mac goes to my devices". On unless the user turns it off: whatever
+    /// is copied here reaches the other devices by itself. Sending on demand works either way
+    /// ([sendCurrent], [sendText], right-click → Services, the ⌃⌥⌘S shortcut).
     nonisolated static let autoSendKey = "AirBridge.clipAutoSend"
-    nonisolated static var autoSend: Bool { UserDefaults.standard.object(forKey: autoSendKey) as? Bool ?? false }
+    nonisolated static var autoSend: Bool { UserDefaults.standard.object(forKey: autoSendKey) as? Bool ?? true }
 
     private var timer: Timer?
     private var lastChangeCount = NSPasteboard.general.changeCount
@@ -33,6 +33,7 @@ import CryptoKit
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated { ClipboardSync.shared.poll() }
         }
+        ClipHotkey.shared.start()
     }
 
     /// Call after AirBridge itself writes to the pasteboard (e.g. received files) so it is not sent back out.
@@ -195,8 +196,8 @@ import CryptoKit
 
 // MARK: - Sending on demand to one chosen device
 
-/// What right-click → Services ("Send selection with AirBridge") uses: text or an image, to the device the
-/// user picks (straight away when only one is connected).
+/// What right-click → Services ("Send selection with AirBridge") and the ⌃⌥⌘S shortcut use: text, an image
+/// or files, to the device the user picks (straight away when only one is connected).
 @MainActor enum ClipSend {
     /// Devices that can take it. One - it goes there; several - a list to pick from; none - a notice.
     static func pick(cap: String, then: @escaping (String) -> Void) {
@@ -237,6 +238,55 @@ import CryptoKit
 
     static func png(from tiff: Data) -> Data? {
         NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+    }
+
+    /// Whatever is on this Mac's clipboard now - files win over text, text wins over an image, §5.1 - to one
+    /// device. What the ⌃⌥⌘S shortcut sends.
+    static func sendClipboard(to peerId: String) {
+        let pb = NSPasteboard.general
+        let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+        if !urls.isEmpty {
+            PeerManager.shared.sendFiles(urls, to: peerId, cleanup: nil)
+            return
+        }
+        if let text = pb.string(forType: .string), !text.isEmpty, ClipboardSync.shared.sendText(text) {
+            return
+        }
+        let png = pb.data(forType: .png) ?? pb.data(forType: .tiff).flatMap { png(from: $0) }
+        if let png { image(png, to: peerId); return }
+        AppModel.shared.notice("В буфере нечего отправить")
+    }
+}
+
+/// ⌃⌥⌘S from any app: what is on this Mac's clipboard goes to the device the user picks. Carbon hot key, so it
+/// needs no Accessibility or Input Monitoring grant (the same mechanism as [HotkeyPanel]).
+@MainActor final class ClipHotkey {
+    static let shared = ClipHotkey()
+    private var ref: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+
+    func start() {
+        guard ref == nil else { return }
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { ClipHotkey.shared.fire() }
+            return noErr
+        }, 1, &type, nil, &handler)
+        let id = EventHotKeyID(signature: OSType(0x41424348 /* "ABCH" */), id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(controlKey | optionKey | cmdKey), id, GetApplicationEventTarget(), 0, &ref)
+    }
+
+    func fire() {
+        let pb = NSPasteboard.general
+        let hasFiles = !(pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).isEmpty
+        let hasText = pb.string(forType: .string)?.isEmpty == false
+        let hasImage = pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil
+        guard hasFiles || hasText || hasImage else {
+            AppModel.shared.notice("В буфере нечего отправить")
+            return
+        }
+        let cap = hasFiles ? "xfer" : (hasImage && !hasText ? "clip_media" : "clip")
+        ClipSend.pick(cap: cap) { peerId in ClipSend.sendClipboard(to: peerId) }
     }
 }
 
