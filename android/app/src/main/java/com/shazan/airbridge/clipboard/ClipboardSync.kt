@@ -1,6 +1,7 @@
 package com.shazan.airbridge.clipboard
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -13,7 +14,10 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.app.NotificationCompat
 import com.shazan.airbridge.BuildConfig
+import com.shazan.airbridge.R
+import com.shazan.airbridge.app.Notifs
 import com.shazan.airbridge.connection.ConnectionHub
 import com.shazan.airbridge.connection.session.Protocol
 import com.shazan.airbridge.connection.session.Session
@@ -32,11 +36,15 @@ import kotlinx.coroutines.flow.StateFlow
  *    then read by briefly taking focus ([ClipFocusWindow], else the invisible [SyncActivity]). Signals come
  *    from the change listener (fires in the background on some ROMs, and whenever we are focused) and from
  *    the optional "AirBridge Typing & Clipboard" accessibility service when the user enabled it
- *    ([onAccessibilityEvent]; without it the bubble / tile / focus paths below remain). If the focused read is
- *    blocked, the copy is marked [pending] and the bubble shows a dot.
- *  - the user pushes (tile / bubble / share / notification) → [pushNow] or [pushText], always sent
+ *    ([onAccessibilityEvent]; without it the text selection entry / bubble / tile paths below remain). If
+ *    the focused read is blocked, the copy is marked [pending] and the bubble shows a dot.
+ *  - the user pushes (text selection entry / tile / bubble / share / notification) → [pushNow] or [pushText], always sent
  *  - a controller asked for `copy`              → the input half calls `ClipboardSync.pushNow("copy")`
  *  - our app gains focus with changed content   → [onAppFocused]
+ *
+ * Nothing arrives by itself either: a text from another device waits in a notification and only goes onto
+ * this phone's clipboard when the user taps "Paste" ([applyIncoming]) - nothing overwrites what was copied
+ * here a second ago.
  *
  * Automatic sends never include content flagged sensitive or what we just received. An image or files on the clipboard
  * go to peers with `clip_media` as a clipboard transfer (docs/protocol.md 5.1), within the limits of [ClipMedia].
@@ -45,9 +53,11 @@ import kotlinx.coroutines.flow.StateFlow
 object ClipboardSync {
     private const val TAG = "AirBridge.Clip"
     const val EXTRA_REASON = "reason"
-    /** Settings switch "Send copies to my computers automatically" (default on). */
+    /** Settings switch "Send copies to my computers automatically" (off unless the user turns it on). */
     const val PREF_AUTO = "CLIP_AUTO_SEND"
     private const val PREF_AUTO_FROM_SERVICE = "CLIP_AUTO_FROM_SERVICE"
+    /** Notification: a clipboard text that came from another device, waiting for "Paste". */
+    private const val ID_CLIP_IN = 5
     /** How long after a tap on Copy the clipboard is looked at again when nothing new was on it. */
     private const val AGAIN_MS = 900L
     /** Label of clips AirBridge sets itself (own-change suppression). */
@@ -76,6 +86,9 @@ object ClipboardSync {
     private val _pending = MutableStateFlow(false)
     /** The latest copy could not be sent automatically; tapping the bubble sends it. */
     val pending: StateFlow<Boolean> = _pending
+
+    /** Text from another device that waits in a notification for the user's "Paste". Main thread. */
+    private var incoming: String? = null
 
     private val listener = ClipboardManager.OnPrimaryClipChangedListener { onChangeSignal("listener") }
     private val timer = Runnable { onTimer() }
@@ -258,7 +271,7 @@ object ClipboardSync {
             if (reason == "auto") policy.onReadFailed() else policy.markPending()
             syncPending()
             Log.i(TAG, "$reason: focused read blocked → pending (tap the bubble to send)")
-            if (reason in FORCED) ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.cs_cant_read))
+            if (reason in FORCED) ConnectionHub.toast(ConnectionHub.app.getString(R.string.cs_cant_read))
         }, policy.readTimeoutMs - WINDOW_FOCUS_TIMEOUT_MS)
     }
 
@@ -281,7 +294,7 @@ object ClipboardSync {
         when {
             text != null -> pushText(text, reason)
             media != null && clip != null -> pushMedia(media, clip, reason)
-            reason != "copy" -> { policy.clearPending(); syncPending(); ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.cs_no_text)) }
+            reason != "copy" -> { policy.clearPending(); syncPending(); ConnectionHub.toast(ConnectionHub.app.getString(R.string.cs_no_text)) }
         }
     }
 
@@ -369,19 +382,19 @@ object ClipboardSync {
         val hash = Protocol.sha256Hex(text)
         if (!force && policy.isDuplicate(hash)) return 0
         if (text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_CLIP_BYTES) {
-            if (force || reason == "copy" || reason == "auto") ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.cs_too_large))
+            if (force || reason == "copy" || reason == "auto") ConnectionHub.toast(ConnectionHub.app.getString(R.string.cs_too_large))
             return 0
         }
         val targets = ConnectionHub.readySessions().filter { "clip" in it.peerCaps }
         if (targets.isEmpty()) {
-            if (force) ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.sh_no_devices))
+            if (force) ConnectionHub.toast(ConnectionHub.app.getString(R.string.sh_no_devices))
             return 0
         }
         val msg = Protocol.clip(text)
         val n = targets.count { it.send(msg) }
         if (n > 0) { policy.onPushed(hash); syncPending() }
         Log.i(TAG, "sent ($reason) len=${text.length} hash=${hash.take(8)} to $n peer(s)")
-        if (force) ConnectionHub.toast(if (n == 1) ConnectionHub.app.getString(com.shazan.airbridge.R.string.cs_copied_to, targets.first().peerName) else ConnectionHub.app.resources.getQuantityString(com.shazan.airbridge.R.plurals.cs_copied_n, n, n))
+        if (force) ConnectionHub.toast(if (n == 1) ConnectionHub.app.getString(R.string.cs_copied_to, targets.first().peerName) else ConnectionHub.app.resources.getQuantityString(R.plurals.cs_copied_n, n, n))
         return n
     }
 
@@ -402,7 +415,7 @@ object ClipboardSync {
         } else if (!force && policy.isDuplicate(hash)) return 0
         val targets = ConnectionHub.readySessions().filter { "clip_media" in it.peerCaps }
         if (targets.isEmpty()) {
-            if (force) ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.sh_no_devices))
+            if (force) ConnectionHub.toast(ConnectionHub.app.getString(R.string.sh_no_devices))
             return 0
         }
         targets.forEach { it.xfer.send(uris, clip = true) }
@@ -430,24 +443,72 @@ object ClipboardSync {
     /** Share sheet: send text to one peer. */
     fun sendTextTo(peerId: String, text: String): Boolean {
         if (text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_CLIP_BYTES) {
-            ConnectionHub.toast(ConnectionHub.app.getString(com.shazan.airbridge.R.string.cs_text_too_large)); return false
+            ConnectionHub.toast(ConnectionHub.app.getString(R.string.cs_text_too_large)); return false
         }
         return ConnectionHub.readySession(peerId)?.send(Protocol.clip(text)) ?: false
     }
 
+    // ---------------------------------------------------------------- receiving
+
+    /**
+     * A text from another device. It does not land on this phone's clipboard by itself: it waits in a
+     * notification, and goes in only when the user taps "Paste" ([applyIncoming]) - nothing that was copied
+     * here a moment ago is overwritten behind their back.
+     */
     fun onRemote(s: Session, m: JSONObject) {
         if (m.str("kind") != "text") return // "image" reserved
         val text = m.str("text") ?: return
         if (text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_CLIP_BYTES) return
         val hash = Protocol.sha256Hex(text)
+        val from = s.peerName
         ConnectionHub.main.post {
-            // The same text again (just received, or what this phone sent itself): setting it again would only
-            // flash Android's "copied" popup and could feed a ping-pong between devices.
-            if (hash == policy.lastRemoteHash || hash == policy.lastSentHash) { Log.d(TAG, "remote: same text, not set again"); return@post }
+            // The same text again (just received, or what this phone sent itself): nothing to offer again.
+            if (hash == policy.lastRemoteHash || hash == policy.lastSentHash) { Log.d(TAG, "remote: same text, not offered again"); return@post }
+            incoming = text
             policy.onRemoteSet(now(), hash)
-            try { cm.setPrimaryClip(ClipData.newPlainText(OWN_LABEL, text)) }
-            catch (e: Exception) { Log.w(TAG, "setPrimaryClip", e) }
+            notifyIncoming(from, text)
+            Log.i(TAG, "remote: len=${text.length} hash=${hash.take(8)} waiting for Paste")
         }
+    }
+
+    /** The notification's "Paste": put the waiting text on the clipboard. Called from [ClipInActivity]. */
+    fun applyIncoming(): Boolean {
+        val text = incoming ?: return false
+        incoming = null
+        Notifs.cancel(ID_CLIP_IN)
+        policy.onRemoteSet(now(), Protocol.sha256Hex(text))
+        return try {
+            cm.setPrimaryClip(ClipData.newPlainText(OWN_LABEL, text))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "setPrimaryClip", e)
+            false
+        }
+    }
+
+    /** The user swiped the notification away: the text is dropped, the clipboard stays as it was. */
+    fun dropIncoming() {
+        incoming = null
+        Notifs.cancel(ID_CLIP_IN)
+    }
+
+    private fun notifyIncoming(from: String, text: String) {
+        val ctx = ConnectionHub.app
+        val open = PendingIntent.getActivity(
+            ctx, 11,
+            Intent(ctx, ClipInActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, Notifs.CH_RESULT)
+            .setSmallIcon(R.drawable.ic_stat_name)
+            .setContentTitle(ctx.getString(R.string.clip_in_title, from))
+            .setContentText(text.replace(Regex("\\s+"), " ").trim().take(120))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text.take(400)))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(0, ctx.getString(R.string.clip_in_paste), open)
+            .build()
+        Notifs.notify(ID_CLIP_IN, n)
     }
 
     private fun hasClipPeers() = ConnectionHub.readySessions().any { "clip" in it.peerCaps }
