@@ -166,7 +166,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             }
             // airbridge://debug/mirror_max?to=ID - the maximise button of that phone's mirror window.
             if url.path == "/mirror_max", let to { PhoneMirrorWindows.shared.debugMaximize(to) }
-            // airbridge://debug/mirror_close?to=ID&out=/path.txt - close that phone's mirror window (writes its frame first).
+            // airbridge://debug/mirror_close?to=ID&out=/path.txt - close that mirror window (writes its frame first).
             if url.path == "/mirror_close", let to {
                 if let out = q.first(where: { $0.name == "out" })?.value {
                     try? (PhoneMirrorWindows.shared.debugFrame(to).map { NSStringFromRect($0) } ?? "none").write(toFile: out, atomically: true, encoding: .utf8)
@@ -664,32 +664,20 @@ struct SectionHeader: View {
 
 struct MenuView: View {
     @ObservedObject var model: AppModel
-    /// Test rigs only (airbridge://debug/render_menu?settings=1): start with Settings open.
+    /// Test rigs only (airbridge://debug/render_menu?settings=1): open the settings window too.
     var startWithSettingsOpen = false
-    /// Debug snapshots only: draw the panel without its scroll view, Settings open.
+    /// Debug snapshots only: draw the panel without its scroll view.
     var flat = false
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showPairing = false
     @State private var showMirrorPick = false
     @State private var showHosts = false
-    @State private var showSettings = false
-    @AppStorage(DropSettings.dockEnabledKey) private var dockEnabled = true
-    @AppStorage(DropSettings.autoHideKey) private var autoHideCards = true
-    @AppStorage(Updater.checkKey) private var updateCheck = true
     @ObservedObject private var phoneNotifs = PhoneNotifCenter.shared
     @ObservedObject private var airWeb = AirWebWindow.shared
     @ObservedObject private var hud = TransferHUD.shared
     @State private var renaming = false
     @State private var draftName = ""
-    @AppStorage(PhoneNotifSettings.showNotifsKey) private var showPhoneNotifs = true
-    @AppStorage(MacNotifSource.shareKey) private var shareMacNotifs = true
-    @AppStorage(PhoneNotifSettings.showCallsKey) private var showPhoneCalls = true
-    @AppStorage(PhoneNotifSettings.soundsKey) private var phoneSounds = true
-    @AppStorage(DevicePowerSources.showKey) private var showPhoneBattery = true
-    @AppStorage(ScreenTimeHub.trackKey) private var trackScreenTime = true
-    /// Which Settings tab is showing (remembered).
-    @AppStorage("MenuSettingsTab") private var settingsTab = SettingsTab.general.rawValue
     /// The panel's natural height, so it can scroll instead of running off a short screen.
     @State private var contentHeight: CGFloat = 0
 
@@ -795,10 +783,8 @@ struct MenuView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 0) {
-                ExpandRow(isExpanded: Binding(get: { showSettings || flat }, set: { showSettings = $0 })) {
+                Button { SettingsWindow.shared.show() } label: {
                     Label(tr("Settings"), systemImage: "gearshape")
-                } content: {
-                    settingsList.padding(.horizontal, Theme.sm)
                 }
                 Button { NSApplication.shared.terminate(nil) } label: {
                     Label(tr("Quit AirBridge"), systemImage: "power")
@@ -815,7 +801,7 @@ struct MenuView: View {
         .onAppear {
             ScreenTimeHub.shared.pullNow() // someone opened the menu: fresh screen time for the widget
             if model.devices.isEmpty { showPairing = true }
-            if startWithSettingsOpen { showSettings = true }
+            if startWithSettingsOpen { SettingsWindow.shared.show() }
             model.refreshScreenCapture()
         }
     }
@@ -884,32 +870,6 @@ struct MenuView: View {
                 .buttonStyle(.plain)
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: phoneNotifs.unseen)
-    }
-
-    /// Everything that's set once and rarely touched again, in three short tabs so the panel stays on screen.
-    private var settingsList: some View {
-        let tab = SettingsTab(rawValue: settingsTab) ?? .general
-        return VStack(alignment: .leading, spacing: 0) {
-            SettingsTabs(selection: $settingsTab)
-                .padding(.top, Theme.sm)
-                .padding(.bottom, Theme.xs)
-            switch tab {
-            case .general:
-                dropSettingsSection
-                RelaySettingsSection()
-                if !model.screenCaptureAllowed {
-                    Button { model.requestScreenCapture() } label: {
-                        Label(tr("Let phones show this Mac's screen…"), systemImage: "rectangle.on.rectangle")
-                    }
-                }
-                Divider().padding(.vertical, Theme.xs)
-                HotkeySettingsRow()
-            case .computers: castKeyboardSection
-            case .phone: phoneSettingsSection
-            case .screenTime: screenTimeSettingsSection
-            }
-        }
-        .buttonStyle(MenuRowButtonStyle())
     }
 
     /// Connected phones that can show their screen here (§8.7, phone as source).
@@ -1171,88 +1131,6 @@ struct MenuView: View {
             }
         }
         .padding(.vertical, Theme.xs)
-    }
-
-    private var dropSettingsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "tray.and.arrow.down", title: tr("Drop dock"),
-                             hint: tr("Drag files to the menu bar icon to send them"), isOn: $dockEnabled)
-            SettingToggleRow(icon: "clock.arrow.circlepath", title: tr("Tidy up finished transfers"),
-                             hint: tr("Hide their cards after 5 seconds"), isOn: $autoHideCards)
-                .onChange(of: autoHideCards) { TransferHUD.shared.settingsChanged() }
-            TransferCornerRow()
-            SettingToggleRow(icon: "arrow.down.circle", title: tr("Tell me about new versions"),
-                             hint: tr("Looks when AirBridge starts. Nothing about you or this Mac is sent"), isOn: $updateCheck)
-                .onChange(of: updateCheck) { updateCheck ? Updater.shared.look() : Updater.shared.later() }
-            SettingToggleRow(icon: "power", title: tr("Open at login"), hint: tr("Phones reconnect and screen time counts from the start"),
-                             isOn: Binding(get: { LoginItem.isOn }, set: { LoginItem.set($0) }))
-            LanguageRow()
-            SettingActionRow(icon: "keyboard", title: tr("Tips and shortcuts"), hint: tr("What AirBridge can do, and the keys for it"),
-                             action: tr("Open")) { TipsWindow.shared.show() }
-            SettingActionRow(icon: "checklist", title: tr("Set up AirBridge"), hint: tr("Permissions, widgets and pairing, step by step"),
-                             action: tr("Open")) { SetupGuideWindow.shared.show() }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Theme.xs)
-    }
-
-    /// Phone notifications and calls (§13). The phone has its own switches; these decide what this Mac shows.
-    @AppStorage("castCaptureKeyboard") private var castCapture = true
-    @AppStorage("castKeyStyle") private var castKeyStyle = "home"
-
-    /// Another computer's screen in a window: how this Mac's keyboard works there.
-    private var castKeyboardSection: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "keyboard", title: tr("Capture keyboard in full screen"),
-                             hint: tr("⌘Tab, ⌘Space and every shortcut go to the computer you're controlling"), isOn: $castCapture)
-            SettingToggleRow(icon: "command", title: tr("Shortcuts like this Mac"),
-                             hint: tr("⌘C copies on Windows and Linux too; off: keys as printed"),
-                             isOn: Binding(get: { castKeyStyle == "home" }, set: { castKeyStyle = $0 ? "home" : "printed" }))
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Theme.xs)
-    }
-
-    private var phoneSettingsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "bell.badge", title: tr("Phone notifications"), hint: tr("Show them on this Mac"), isOn: $showPhoneNotifs)
-            SettingToggleRow(icon: "bell.and.waves.left.and.right", title: tr("This Mac's notifications"),
-                             hint: MacNotifSource.readable ? tr("Show them on your other computers") : tr("Show them on your other computers (needs Full Disk Access)"),
-                             isOn: $shareMacNotifs)
-                .onChange(of: shareMacNotifs) { _, _ in MacNotifSource.shared.settingsChanged() }
-            SettingToggleRow(icon: "phone", title: tr("Phone calls"), hint: tr("See and answer calls here"), isOn: $showPhoneCalls)
-            RingModeSetting().disabled(!showPhoneCalls).opacity(showPhoneCalls ? 1 : 0.45)
-            SettingToggleRow(icon: "speaker.wave.2", title: tr("Sounds"), hint: tr("Play a sound for phone notifications"),
-                             isOn: $phoneSounds, enabled: showPhoneNotifs || showPhoneCalls)
-            SettingToggleRow(icon: "battery.75percent", title: tr("Phone battery"), hint: tr("List it in the Batteries widget"),
-                             isOn: $showPhoneBattery)
-                .onChange(of: showPhoneBattery) { _, _ in DevicePowerSources.shared.refresh() }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Theme.xs)
-    }
-
-    /// This Mac's screen time for the AirBridge widget and page.
-    private var screenTimeSettingsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "hourglass", title: tr("This Mac's screen time"), hint: tr("Count it for the AirBridge widget"),
-                             isOn: $trackScreenTime)
-                .onChange(of: trackScreenTime) { _, _ in LocalScreenTime.shared.settingChanged() }
-            SettingActionRow(icon: "clock.arrow.circlepath", title: tr("This Mac's past screen time"),
-                             hint: LocalScreenTime.shared.historyAvailable ? tr("Read from macOS's own records") : tr("Needs Full Disk Access to fill in the whole day"),
-                             action: LocalScreenTime.shared.historyAvailable ? tr("On") : tr("Turn on")) {
-                if !LocalScreenTime.shared.historyAvailable,
-                   let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                    NSWorkspace.shared.open(url)
-                }
-                LocalScreenTime.shared.refreshHistory(force: true)
-            }
-            SettingActionRow(icon: "chart.bar.xaxis", title: tr("Screen Time"), hint: tr("Every device, day by day"), action: tr("Open")) {
-                ScreenTimeWindow.shared.show()
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Theme.xs)
     }
 
     private func openAndFront(_ id: String, title: String) {
