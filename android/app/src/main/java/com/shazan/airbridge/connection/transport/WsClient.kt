@@ -166,7 +166,11 @@ object WsClient {
         synchronized(d) {
             if (!running || d.paused || (!manual && !autoConnect) || d.session != null) return
             val ready = ConnectionHub.readySession(d.peerId)
-            if (ready != null && !(overLink && ready.link.kind == KIND_WFD)) return // never dial a peer we already have
+            // A session through my server is no reason to stop looking for the same device on Wi-Fi: the
+            // local network is faster and free, so this dial keeps trying and takes the session over the
+            // moment the device answers (§3.4: the older session is then closed as `replaced`).
+            val onRelay = ready?.link?.kind == "relay"
+            if (ready != null && !onRelay && !(overLink && ready.link.kind == KIND_WFD)) return // never dial a peer we already have
             if (now) { d.retry?.cancel(false); d.retry = null } else if (d.retry != null) return
             val addr = Discovery.lookup(d.peerId)
                 ?: PairStore.get(d.peerId)?.let { p -> p.lastHost?.let { h -> h to p.lastPort } }
