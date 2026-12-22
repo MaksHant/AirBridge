@@ -187,9 +187,9 @@ internal fun AirBridgeRoot() {
         if (RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()) {
             AirBridgeService.start(ctx)
             Relay.pairThroughRelay(ctx, link.id, link.secret, link.name, link.plat) { err ->
-                val addr = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to it.port }
-                if (addr != null && addr.second in 1..65535) {
-                    startPair(link.name, link.plat, addr.first, addr.second, link.id, PairMode.Qr(link.secret))
+                val local = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to link.port }
+                if (local != null && local.second in 1..65535) {
+                    startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
                 } else {
                     pairError = PairError(ctx.getString(R.string.pair_relay_failed, err))
                     AirBridgeService.stopIfIdle(ctx)
@@ -197,9 +197,9 @@ internal fun AirBridgeRoot() {
             }
             return true
         }
-        val addr = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to it.port }
-        if (addr == null || addr.second !in 1..65535) { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); return false }
-        startPair(link.name, link.plat, addr.first, addr.second, link.id, PairMode.Qr(link.secret))
+        val local = Discovery.lookup(link.id) ?: link.addr?.let { a -> a to link.port }
+        if (local == null || local.second !in 1..65535) { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); return false }
+        startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
         return true
     }
 
