@@ -47,6 +47,20 @@ object Relay {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_ADDRESS, value.trim()).apply()
     }
+    fun key(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("relay_key", "")?.trim().orEmpty()
+
+    fun setKey(context: Context, value: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("relay_key", value.trim()).apply()
+    }
+
+    fun here(context: Context, id: String, onDone: (Room?, String?) -> Unit) =
+        request(context, "/v1/here", JSONObject().put("id", id).toString(), onDone)
+
+    fun find(context: Context, id: String, onDone: (Room?, String?) -> Unit) =
+        request(context, "/v1/find", JSONObject().put("id", id).toString(), onDone)
+
 
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -73,6 +87,7 @@ object Relay {
             var error: String? = null
             try {
                 val req = Request.Builder().url(base + path)
+                    .header("X-Relay-Key", key(context))
                     .post(body.toRequestBody("application/json".toMediaType())).build()
                 http.newCall(req).execute().use { res ->
                     val text = res.body?.string().orEmpty()
