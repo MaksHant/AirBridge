@@ -7,4 +7,7 @@
     <string name="relay_address">Server address</string>
     <string name="relay_address_hint">https://relay.example.com</string>
     <string name="relay_key">Server key</string>
+    <string name="relay_state_connecting">Announcing on the server…</string>
+    <string name="relay_state_waiting">On the server, waiting for your devices</string>
+    <string name="relay_state_error">The server did not answer: %1$s</string>
 </resources>
