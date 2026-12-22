@@ -7,8 +7,18 @@
     <string name="relay_address">Server address</string>
     <string name="relay_address_hint">https://relay.example.com</string>
     <string name="relay_key">Server key</string>
+    <string name="relay_server_not_set">Not set up</string>
+    <string name="relay_set_up">Set up</string>
+    <string name="relay_edit">Change</string>
+    <string name="relay_dialog_title">My server</string>
+    <string name="relay_check">Test</string>
+    <string name="relay_checking">Testing…</string>
+    <string name="relay_check_ok">The server answers</string>
+    <string name="relay_check_bad_key">The key was refused</string>
+    <string name="relay_check_failed">No answer from the server: %1$s</string>
     <string name="relay_state_connecting">Announcing on the server…</string>
     <string name="relay_state_waiting">On the server, waiting for your devices</string>
     <string name="relay_state_error">The server did not answer: %1$s</string>
     <string name="pair_relay_failed">Could not reach that device through the server (%1$s). It must have "My server" on, and both devices must use the same server and key.</string>
+    <string name="more_ways">Other ways</string>
 </resources>
