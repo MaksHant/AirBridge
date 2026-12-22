@@ -38,6 +38,15 @@ object WsClient {
     private const val TAG = "AirBridge.Ws"
     const val PREF_AUTO_CONNECT = "AUTO_CONNECT"
 
+    /**
+     * A device this phone may dial over the local network: one paired on Wi-Fi (`lan`), and one paired
+     * through the server (`relay`) - the relay never said where the two devices are, so the local network
+     * is still worth trying, and it is the faster road when they turn out to be on one.
+     * Not `nearby` (Nearby has its own path) and not `lanhost` (that device dials us, so two devices
+     * never ring each other on one Wi-Fi).
+     */
+    private fun dialable(via: String?): Boolean = via == "lan" || via == "relay"
+
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
@@ -131,7 +140,7 @@ object WsClient {
         if (!running) return
         if (unpause) setQuiet(false) // the app opened or the service started: look again
         else if (quiet) return
-        PairStore.all().filter { it.via == "lan" }.forEach { p ->
+        PairStore.all().filter { dialable(it.via) }.forEach { p ->
             val d = dialers.getOrPut(p.id) { Dialer(p.id) }
             synchronized(d) {
                 if (unpause) d.pause.apply(DialPause.Trigger.APP_OPEN)
@@ -144,7 +153,7 @@ object WsClient {
     }
 
     fun onDiscovered(peerId: String) {
-        if (!running || PairStore.get(peerId)?.via != "lan") return
+        if (!running || !dialable(PairStore.get(peerId)?.via)) return
         val d = dialers.getOrPut(peerId) { Dialer(peerId) }
         ensure(d, now = true)
     }
@@ -169,7 +178,7 @@ object WsClient {
             // A session through my server is no reason to stop looking for the same device on Wi-Fi: the
             // local network is faster and free, so this dial keeps trying and takes the session over the
             // moment the device answers (§3.4: the older session is then closed as `replaced`).
-            val onRelay = ready?.link?.kind == "relay"
+            val onRelay = ready?.link?.kind == LanHost.KIND_RELAY
             if (ready != null && !onRelay && !(overLink && ready.link.kind == KIND_WFD)) return // never dial a peer we already have
             if (now) { d.retry?.cancel(false); d.retry = null } else if (d.retry != null) return
             val addr = Discovery.lookup(d.peerId)
@@ -235,7 +244,7 @@ object WsClient {
      * the dial while the link session is still ready (make-before-break back).
      */
     fun resumeAfterLink(peerId: String, overLink: Boolean) {
-        if (!running || PairStore.get(peerId)?.via != "lan") return
+        if (!running || !dialable(PairStore.get(peerId)?.via)) return
         val d = dialers.getOrPut(peerId) { Dialer(peerId) }
         synchronized(d) {
             d.pause.apply(DialPause.Trigger.LINK_ENDED)
