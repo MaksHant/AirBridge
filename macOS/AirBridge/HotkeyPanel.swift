@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import SwiftUI
 
@@ -191,11 +192,12 @@ import SwiftUI
 }
 
 /// "Send the selection": a second global shortcut that works in any app - Telegram included, where the context
-/// menu is the app's own and cannot be extended. It presses ⌘C for you, takes what the app put on the pasteboard
-/// (text, a picture or copied files) and offers the connected devices: one - it goes there at once, several - a
-/// list to pick from. The copy stays on the pasteboard, exactly as if ⌘C had been pressed.
+/// menu is the app's own and cannot be extended. It presses ⌘C for you (that needs Accessibility), takes what the
+/// app put on the pasteboard (text, a picture or copied files) and offers the connected devices: one - it goes
+/// there at once, several - a list to pick from.
 ///
 /// Default ⌃⌥C: two modifiers, nothing macOS already uses. Changeable in Settings (see [SendHotkeyRow]).
+/// When it cannot work it says why (an alert), instead of staying silent.
 @MainActor final class SendHotkey: NSObject {
     static let shared = SendHotkey()
 
@@ -242,11 +244,17 @@ import SwiftUI
             return noErr
         }, 1, &eventType, selfPtr, &handlerRef)
         let id = EventHotKeyID(signature: OSType(0x41425253 /* "ABRS" */), id: 2)
-        RegisterEventHotKey(keyCode, carbonMods, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(keyCode, carbonMods, id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        if status != noErr { NSLog("[AirBridge] send hotkey not registered: %d (комбинация занята другим приложением?)", status) }
     }
 
     /// ⌘C on the frontmost app, then whatever it copied goes to the device the user picks.
     private func fire() {
+        guard AXIsProcessTrusted() else {
+            alert("Нужен «Универсальный доступ»",
+                  "Чтобы нажать ⌘C за вас, AirBridge нужен доступ: Системные настройки → Конфиденциальность и безопасность → Универсальный доступ → включить AirBridge, затем перезапустить его.")
+            return
+        }
         let pb = NSPasteboard.general
         let before = pb.changeCount
         let src = CGEventSource(stateID: .combinedSessionState)
@@ -256,8 +264,12 @@ import SwiftUI
         up?.flags = .maskCommand
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            guard pb.changeCount != before else { NSSound.beep(); return } // nothing was selected
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard pb.changeCount != before else {
+                self.alert("Ничего не отправлено",
+                           "В активном приложении ничего не выделено, или оно не отдаёт копию по ⌘C. Выдели текст и нажми ещё раз.")
+                return
+            }
             let png = pb.data(forType: .png) ?? pb.data(forType: .tiff).flatMap { ClipSend.png(from: $0) }
             let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             let text = pb.string(forType: .string)
@@ -269,8 +281,21 @@ import SwiftUI
                 let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 ClipSend.pick(cap: "clip") { id in ClipSend.text(clean, to: id) }
             } else {
-                NSSound.beep()
+                self.alert("Ничего не отправлено", "В буфере после ⌘C нет ни текста, ни картинки, ни файлов.")
             }
+        }
+    }
+
+    private func alert(_ title: String, _ text: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.addButton(withTitle: "Открыть Универсальный доступ")
+        a.addButton(withTitle: "Закрыть")
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
         }
     }
 }
