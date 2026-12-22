@@ -1,6 +1,8 @@
 package com.shazan.airbridge.connection.transport
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.shazan.airbridge.connection.ConnectionHub
 import com.shazan.airbridge.connection.Identity
@@ -10,6 +12,8 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /** What the "my server" switch is doing right now, for the line under it in Settings. */
 enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
@@ -103,6 +107,32 @@ object RelayAuto {
             Relay.find(ctx, p.id) { room, _ -> if (room != null) Relay.dial(room, p.id) }
         }
         return true
+    }
+
+    /**
+     * "Do this address and key really work?": the relay's own health check, which needs the key too.
+     * Answers null when the server said 200, "bad_key" when it refused the key, or the reason it failed.
+     */
+    fun check(address: String, key: String, onDone: (String?) -> Unit) {
+        val base = address.trim().trimEnd('/')
+        if (base.isEmpty()) { onDone("Set the relay address first"); return }
+        Thread {
+            var error: String? = null
+            try {
+                val http = OkHttpClient.Builder()
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .build()
+                val req = Request.Builder().url(base + "/v1/health").header("X-Relay-Key", key.trim()).build()
+                http.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error = if (res.code == 401) "bad_key" else "HTTP " + res.code
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "unreachable"
+            }
+            val err = error
+            Handler(Looper.getMainLooper()).post { onDone(err) }
+        }.start()
     }
 
     private fun fail(why: String) {
