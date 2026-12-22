@@ -30,6 +30,9 @@ import javax.net.SocketFactory
  * The relay: a server the user runs themselves (issue #34). Two devices meet in a room - a name
  * and a 6-digit PIN - and the server copies bytes between them. Nothing about the protocol
  * changes: the phone is the client, exactly as it is on a local network.
+ *
+ * The simple mode ([RelayAuto]) skips the room: a device says "I am online at this id" (`here`) and
+ * its paired devices ask "where is this id" (`find`), so there is nothing to type.
  */
 object Relay {
     private const val TAG = "AirBridge.Relay"
@@ -55,9 +58,11 @@ object Relay {
             .putString("relay_key", value.trim()).apply()
     }
 
+    /** "I am online at this id": the peer that dials us finds us by it, no room name or PIN involved. */
     fun here(context: Context, id: String, onDone: (Room?, String?) -> Unit) =
         request(context, "/v1/here", JSONObject().put("id", id).toString(), onDone)
 
+    /** "Where is this id": the second token of a device that announced itself with [here]. */
     fun find(context: Context, id: String, onDone: (Room?, String?) -> Unit) =
         request(context, "/v1/find", JSONObject().put("id", id).toString(), onDone)
 
@@ -118,26 +123,42 @@ object Relay {
                 onDone(null, err)
                 return@createRoom
             }
-            Thread {
-                try {
-                    val sock = Socket()
-                    sock.connect(InetSocketAddress(room.host, room.port), 8000)
-                    sock.tcpNoDelay = true
-                    val out = sock.getOutputStream()
-                    out.write(("ABR1 " + room.token + "\n").toByteArray())
-                    out.flush()
-                    // the same code that serves a local-network connection takes it from here
-                    LanHost.serveRelay(sock)
-                } catch (e: Exception) {
-                    Log.d(TAG, "relay host " + room.name + ": " + e.message)
-                }
-            }.start()
+            Thread({ serveRoom(room) }, "airbridge-relay-host").apply { isDaemon = true }.start()
             onDone(room, null)
         }
     }
 
-    /** Dials the room: after the token line the pipe carries a normal WebSocket client session. */
-    fun dial(room: Room): Session {
+    /**
+     * Opens the data pipe of our own room (a room we created, or the one [here] gave us) and serves a
+     * WebSocket over it: whatever dials into this pipe is a peer like any other, so the phone is the
+     * host here just as it is on a local network. Blocks until the pipe ends.
+     *
+     * [opened] gets the socket right after it is connected, so the caller can close the pipe.
+     */
+    fun serveRoom(room: Room, opened: (Socket) -> Unit = {}) {
+        try {
+            val sock = Socket()
+            sock.connect(InetSocketAddress(room.host, room.port), 8000)
+            sock.tcpNoDelay = true
+            val out = sock.getOutputStream()
+            out.write(("ABR1 " + room.token + "\n").toByteArray())
+            out.flush()
+            opened(sock)
+            // the same code that serves a local-network connection takes it from here
+            LanHost.serveRelay(sock)
+        } catch (e: Exception) {
+            Log.d(TAG, "relay host " + room.name + ": " + e.message)
+        }
+    }
+
+    /**
+     * Dials the room: after the token line the pipe carries a normal WebSocket client session.
+     *
+     * [peerId] is the paired device we expect behind the pipe (the simple mode, [RelayAuto]): its stored
+     * key authenticates the session, so there are no 6 digits to compare and nothing to tap. Without it
+     * the two devices show the digits, as an ordinary first-time pairing does.
+     */
+    fun dial(room: Room, peerId: String? = null): Session {
         val client = http.newBuilder()
             .readTimeout(0, TimeUnit.SECONDS)
             .socketFactory(TokenSocketFactory(room.token))
@@ -148,10 +169,12 @@ object Relay {
             .minWebSocketMessageToCompress(Long.MAX_VALUE)
             .build()
         val link = RelayLink(room)
-        val session = Session(Role.CLIENT, link, null, PairMode.Confirm(auto = false), { _, _ -> })
+        val mode = if (peerId == null) PairMode.Confirm(auto = false) else PairMode.None
+        val session = Session(Role.CLIENT, link, peerId, mode, { _, _ -> })
         link.session = session
         ConnectionHub.register(session)
-        ConnectionHub.beginPairing(session, room.name, "relay", "confirm")
+        if (peerId == null) ConnectionHub.beginPairing(session, room.name, "relay", "confirm")
+        ConnectionHub.recomputeStatus()
         val hostLiteral = if (room.host.contains(':')) "[" + room.host + "]" else room.host
         val req = Request.Builder().url("http://" + hostLiteral + ":" + room.port + Protocol.WS_PATH).build()
         link.ws = client.newWebSocket(req, link)
