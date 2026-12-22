@@ -346,12 +346,13 @@ final class RelayAuto {
     }
 }
 
-/// Settings: server address, its key, and the one switch that turns all of it on - plus the clipboard.
+/// Settings: server address, its key, and the one switch that turns all of it on - plus the clipboard, which
+/// goes out only when the user asks for it, and the shortcut that sends the selection from any app.
 struct RelaySettingsSection: View {
     @AppStorage(Relay.addressKey) private var address = ""
     @AppStorage(Relay.keyKey) private var key = ""
     @AppStorage(Relay.onKey) private var on = false
-    @AppStorage(ClipboardSync.autoSendKey) private var clipAuto = true
+    @AppStorage(ClipboardSync.autoSendKey) private var clipAuto = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.xs) {
@@ -365,15 +366,18 @@ struct RelaySettingsSection: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
             Divider().padding(.vertical, Theme.xs)
-            // The clipboard: on by default, so whatever is copied here reaches the other devices; the switch
-            // turns that off, and "Send the clipboard now" / ⌃⌥⌘S still send it when asked.
+            // The clipboard: automatic sending is off, so nothing leaves this Mac unless the button below is
+            // pressed (or the switch is turned on by hand).
             SettingToggleRow(icon: "doc.on.clipboard", title: "Буфер обмена: отправлять скопированное само",
-                             hint: "Включено — всё скопированное здесь уходит на устройства", isOn: $clipAuto)
+                             hint: "Выключено — ничего не уходит, пока не нажмёшь «Отправить»", isOn: $clipAuto)
             SettingActionRow(icon: "paperplane", title: "Отправить буфер сейчас",
                              hint: "Что сейчас в буфере — на подключённые устройства", action: "Отправить") {
                 let sent = ClipboardSync.shared.sendCurrent()
                 AppModel.shared.notice(sent ? "Буфер отправлен" : "В буфере нечего отправить")
             }
+            Divider().padding(.vertical, Theme.xs)
+            // "Send the selection with a shortcut": ⌃⌥C by default, any combination can be recorded.
+            SendHotkeyRow()
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
