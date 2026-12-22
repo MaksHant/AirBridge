@@ -28,11 +28,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shazan.airbridge.R
+import com.shazan.airbridge.connection.Channel
 import com.shazan.airbridge.connection.DisconnectBy
 import com.shazan.airbridge.connection.PeerStatus
 import com.shazan.airbridge.connection.pairing.PairedPeer
@@ -78,6 +80,11 @@ internal fun DeviceCard(
     // phone, or Nearby): a menu with only "Forget" looked broken.
     val canDisconnect = status == PeerStatus.CONNECTED || status == PeerStatus.CONNECTING || status == PeerStatus.RECONNECTING
     val canConnect = disconnected || status == PeerStatus.OFFLINE
+    // Which way the traffic goes right now: the live channel when connected (Wi-Fi, through my server,
+    // nearby), and only when there is no connection - how the two were paired.
+    val ctx = LocalContext.current
+    val live = if (status == PeerStatus.CONNECTED) Channel.labelOf(ctx, peer.id) else null
+    val way = live ?: if (peer.via == "nearby") stringResource(R.string.chan_nearby) else stringResource(R.string.chan_wifi)
     AbCard(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(start = Dimens.md, top = Dimens.md, bottom = Dimens.md, end = Dimens.xs),
@@ -87,7 +94,7 @@ internal fun DeviceCard(
             Spacer(Modifier.width(Dimens.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${platformLabel(peer.plat, peer.form)} · ${if (peer.via == "nearby") "Nearby" else "Wi-Fi"}",
+                Text("${platformLabel(peer.plat, peer.form)} · $way",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(label, tone, modifier = Modifier.weight(1f, fill = false))
