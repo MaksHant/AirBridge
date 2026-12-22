@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- English source text. Translations live in values-<lang>/strings_relay.xml. -->
+<resources>
+    <string name="relay_section">My server</string>
+    <string name="relay_switch">Connect through my server</string>
+    <string name="relay_switch_sub">For when the devices are not on the same Wi-Fi</string>
+    <string name="relay_address">Server address</string>
+    <string name="relay_address_hint">https://relay.example.com</string>
+    <string name="relay_key">Server key</string>
+</resources>
