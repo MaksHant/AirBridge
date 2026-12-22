@@ -190,19 +190,21 @@ import SwiftUI
     }
 }
 
-/// "Send the selection": a second global shortcut (⌃⌥⌘S by default) that works in any app - Telegram included,
-/// where the context menu is the app's own and cannot be extended. It presses ⌘C for you, takes what the app put
-/// on the pasteboard (text, a picture or copied files) and offers the connected devices: one - it goes there
-/// at once, several - a list to pick from. The copy stays on the pasteboard, exactly as if ⌘C had been pressed.
+/// "Send the selection": a second global shortcut that works in any app - Telegram included, where the context
+/// menu is the app's own and cannot be extended. It presses ⌘C for you, takes what the app put on the pasteboard
+/// (text, a picture or copied files) and offers the connected devices: one - it goes there at once, several - a
+/// list to pick from. The copy stays on the pasteboard, exactly as if ⌘C had been pressed.
+///
+/// Default ⌃⌥C: two modifiers, nothing macOS already uses. Changeable in Settings (see [SendHotkeyRow]).
 @MainActor final class SendHotkey: NSObject {
     static let shared = SendHotkey()
 
     static let enabledKey = "SendHotkeyEnabled"
     static let keyCodeKey = "SendHotkeyKeyCode"
     static let modsKey = "SendHotkeyCarbonMods"
-    /// Default: ⌃⌥⌘S.
-    static let defaultKeyCode = UInt32(kVK_ANSI_S)
-    static let defaultMods = UInt32(controlKey | optionKey | cmdKey)
+    /// Default: ⌃⌥C.
+    static let defaultKeyCode = UInt32(kVK_ANSI_C)
+    static let defaultMods = UInt32(controlKey | optionKey)
 
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
@@ -217,8 +219,15 @@ import SwiftUI
     var carbonMods: UInt32 {
         UserDefaults.standard.object(forKey: Self.modsKey) == nil ? Self.defaultMods : UInt32(UserDefaults.standard.integer(forKey: Self.modsKey))
     }
+    var shortcutString: String { HotkeyPanel.shortcutString(keyCode: keyCode, carbonMods: carbonMods) }
+
+    static func save(keyCode: UInt32, carbonMods: UInt32) {
+        UserDefaults.standard.set(Int(keyCode), forKey: keyCodeKey)
+        UserDefaults.standard.set(Int(carbonMods), forKey: modsKey)
+    }
 
     func start() { register() }
+    func reload() { register() }
 
     private func register() {
         if let h = hotKeyRef { UnregisterEventHotKey(h); hotKeyRef = nil }
@@ -263,6 +272,57 @@ import SwiftUI
                 NSSound.beep()
             }
         }
+    }
+}
+
+/// Settings › "send the selection with a shortcut": on/off and the combination itself, recorded by pressing it.
+struct SendHotkeyRow: View {
+    @AppStorage(SendHotkey.enabledKey) private var enabled = true
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var shown = SendHotkey.shared.shortcutString
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            Toggle("Отправлять выделенное по клавише", isOn: $enabled)
+                .onChange(of: enabled) { _, _ in SendHotkey.shared.reload() }
+            if enabled {
+                HStack {
+                    Text("Клавиши").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(recording ? "Нажмите клавиши…" : shown) { startRecording() }
+                        .controlSize(.small)
+                        .monospaced()
+                }
+                Text("Работает в любом приложении: само нажимает ⌘C и отправляет выделенное (текст, картинку или файлы) на выбранное устройство.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            if e.keyCode == UInt16(kVK_Escape) { stopRecording(); return nil }
+            var m: UInt32 = 0
+            if e.modifierFlags.contains(.command) { m |= UInt32(cmdKey) }
+            if e.modifierFlags.contains(.option) { m |= UInt32(optionKey) }
+            if e.modifierFlags.contains(.control) { m |= UInt32(controlKey) }
+            if e.modifierFlags.contains(.shift) { m |= UInt32(shiftKey) }
+            guard m != 0 else { return nil } // at least one modifier, or it would fire while typing
+            SendHotkey.save(keyCode: UInt32(e.keyCode), carbonMods: m)
+            SendHotkey.shared.reload()
+            shown = SendHotkey.shared.shortcutString
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
     }
 }
 
