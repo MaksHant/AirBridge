@@ -142,6 +142,16 @@ struct SetupStep: Identifiable {
                       action: tr("Open Local Network Settings"),
                       state: { AppModel.shared.readyPeers.isEmpty ? .unknown : .done },
                       run: { Self.open("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") }),
+            // Remote work: the one step that is a setting rather than a permission. Skippable - on one Wi-Fi
+            // none of it is needed, and the same switch is in Settings.
+            SetupStep(id: "server", symbol: "globe", title: tr("Remote work through my server"),
+                      why: tr("Lets your phone reach this Mac when they are not on the same Wi-Fi: you stay reachable from mobile data, and a phone that scans this Mac's QR code gets these settings by itself."),
+                      without: tr("Devices connect only on the same Wi-Fi."),
+                      action: "",
+                      state: {
+                          Relay.address.isEmpty || !UserDefaults.standard.bool(forKey: Relay.onKey) ? .todo : .done
+                      },
+                      run: {}),
             SetupStep(id: "share", symbol: "square.and.arrow.up", title: tr("Share menu"),
                       why: tr("Puts AirBridge in the Share menu, so anything you can share goes straight to your phone."),
                       without: tr("Files go across by drag and drop or the menu bar only."),
@@ -204,6 +214,11 @@ struct SetupGuideView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var app = AppModel.shared
     let close: () -> Void
+    // The server step edits these three directly: they are the same defaults the Settings section uses.
+    @AppStorage(Relay.addressKey) private var relayAddress = ""
+    @AppStorage(Relay.keyKey) private var relayKey = ""
+    @AppStorage(Relay.onKey) private var relayOn = false
+    @State private var relayTest: String?
 
     private var slideCount: Int { SetupModel.slides.count }
     private var steps: [SetupStep] { model.steps }
@@ -268,6 +283,7 @@ struct SetupGuideView: View {
                 }
                 .font(.system(size: 13.5)).foregroundStyle(Ink.secondary)
             }
+            if s.id == "server" { serverFields }
             if state != .done && !s.action.isEmpty {
                 Button(s.action) { s.run(); model.refreshAsync() }.buttonStyle(SetupPrimaryStyle())
                     .padding(.top, 6)
@@ -275,7 +291,43 @@ struct SetupGuideView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .id("\(s.id)-\(model.tick)")
+        // Every step but the server one is rebuilt each second so its state can turn into a tick; the server
+        // step holds text fields, and rebuilding it would take the cursor out of them.
+        .id(s.id == "server" ? s.id : "\(s.id)-\(model.tick)")
+    }
+
+    /// "Remote work through my server": the address, its key and the switch, the same three values as
+    /// Settings › Connect through my server.
+    private var serverFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField(tr("https://relay.example.com"), text: $relayAddress)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13))
+            SecureField(tr("Server key"), text: $relayKey)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13))
+            HStack(spacing: 12) {
+                Toggle(tr("Connect through my server"), isOn: Binding(get: { relayOn }, set: { on in
+                    relayOn = on
+                    RelayAuto.shared.setOn(on)
+                }))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                Button(tr("Test")) {
+                    relayTest = tr("Testing…")
+                    Task {
+                        let ok = await Relay.reachable()
+                        relayTest = ok ? tr("The server answers") : tr("No answer from the server")
+                    }
+                }
+                .controlSize(.small)
+                .disabled(relayAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+                if let relayTest {
+                    Text(relayTest).font(.system(size: 12)).foregroundStyle(Ink.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: 460, alignment: .leading)
     }
 
     private var pairPage: some View {
