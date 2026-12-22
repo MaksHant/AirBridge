@@ -28,6 +28,8 @@ object RelayAuto {
     /** The switch in Settings (`relay_on`), next to `relay_address` and `relay_key`. */
     const val PREF_ON = "relay_on"
     private const val PERIOD_MS = 20_000L
+    /** While the service is still coming up (or was just stopped) look again soon, not in 20 s. */
+    private const val RETRY_MS = 2_000L
 
     private var timer: ScheduledFuture<*>? = null
     /** True while our own pipe is open: announcing again would close it, so it happens once, then only after it died. */
@@ -53,8 +55,9 @@ object RelayAuto {
     fun start(ctx: Context) {
         if (!isOn(ctx)) return
         stop()
+        _state.value = RelayState.CONNECTING
         val app = ctx.applicationContext
-        timer = ConnectionHub.scheduler.scheduleWithFixedDelay({ tick(app) }, 0L, PERIOD_MS, TimeUnit.MILLISECONDS)
+        schedule(app, 0L)
     }
 
     @Synchronized
@@ -66,9 +69,23 @@ object RelayAuto {
         _error.value = null
     }
 
-    private fun tick(ctx: Context) {
-        if (!isOn(ctx)) { _state.value = RelayState.OFF; return }
-        if (!ConnectionHub.running) return
+    @Synchronized
+    private fun schedule(ctx: Context, delayMs: Long) {
+        timer = ConnectionHub.scheduler.schedule({ loop(ctx) }, delayMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** One round; the next one comes in 20 s, or in 2 s while the service is not running yet. */
+    private fun loop(ctx: Context) {
+        val serviceRunning = tick(ctx)
+        synchronized(this) {
+            if (!isOn(ctx)) return
+            schedule(ctx, if (serviceRunning) PERIOD_MS else RETRY_MS)
+        }
+    }
+
+    private fun tick(ctx: Context): Boolean {
+        if (!isOn(ctx)) { _state.value = RelayState.OFF; return false }
+        if (!ConnectionHub.running) return false
 
         // 1. "I am online at this id": the device that dials us finds us by it.
         if (!hosting) {
@@ -85,6 +102,7 @@ object RelayAuto {
             if (ConnectionHub.readySession(p.id) != null) continue
             Relay.find(ctx, p.id) { room, _ -> if (room != null) Relay.dial(room, p.id) }
         }
+        return true
     }
 
     private fun fail(why: String) {
