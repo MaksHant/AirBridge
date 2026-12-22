@@ -32,7 +32,8 @@ import javax.net.SocketFactory
  * changes: the phone is the client, exactly as it is on a local network.
  *
  * The simple mode ([RelayAuto]) skips the room: a device says "I am online at this id" (`here`) and
- * its paired devices ask "where is this id" (`find`), so there is nothing to type.
+ * its paired devices ask "where is this id" (`find`), so there is nothing to type. The same pipe is
+ * what a scanned QR code uses ([pairThroughRelay]) when the two devices are not on one network.
  */
 object Relay {
     private const val TAG = "AirBridge.Relay"
@@ -155,10 +156,11 @@ object Relay {
      * Dials the room: after the token line the pipe carries a normal WebSocket client session.
      *
      * [peerId] is the paired device we expect behind the pipe (the simple mode, [RelayAuto]): its stored
-     * key authenticates the session, so there are no 6 digits to compare and nothing to tap. Without it
-     * the two devices show the digits, as an ordinary first-time pairing does.
+     * key authenticates the session, so there are no 6 digits to compare and nothing to tap. [pairMode]
+     * overrides that: a scanned QR code pairs with its one-time secret instead ([pairThroughRelay]).
+     * With neither (a room typed by hand) the two devices show the 6 digits, as a first pairing does.
      */
-    fun dial(room: Room, peerId: String? = null): Session {
+    fun dial(room: Room, peerId: String? = null, pairMode: PairMode? = null, onStarted: (Session) -> Unit = {}): Session {
         val client = http.newBuilder()
             .readTimeout(0, TimeUnit.SECONDS)
             .socketFactory(TokenSocketFactory(room.token))
@@ -169,16 +171,29 @@ object Relay {
             .minWebSocketMessageToCompress(Long.MAX_VALUE)
             .build()
         val link = RelayLink(room)
-        val mode = if (peerId == null) PairMode.Confirm(auto = false) else PairMode.None
+        val mode = pairMode ?: if (peerId == null) PairMode.Confirm(auto = false) else PairMode.None
         val session = Session(Role.CLIENT, link, peerId, mode, { _, _ -> })
         link.session = session
         ConnectionHub.register(session)
-        if (peerId == null) ConnectionHub.beginPairing(session, room.name, "relay", "confirm")
+        if (pairMode == null && peerId == null) ConnectionHub.beginPairing(session, room.name, "relay", "confirm")
         ConnectionHub.recomputeStatus()
+        onStarted(session)
         val hostLiteral = if (room.host.contains(':')) "[" + room.host + "]" else room.host
         val req = Request.Builder().url("http://" + hostLiteral + ":" + room.port + Protocol.WS_PATH).build()
         link.ws = client.newWebSocket(req, link)
         return session
+    }
+
+    /**
+     * Pair with a device that is on the relay, using the one-time secret of the QR code it shows: the
+     * phone asks the relay where that id is ([find]) and dials its pipe. No address and no shared Wi-Fi
+     * are involved, so this works from mobile data as well as from home.
+     */
+    fun pairThroughRelay(context: Context, peerId: String, secret: ByteArray, name: String, plat: String, onFail: (String) -> Unit) {
+        find(context, peerId) { room, err ->
+            if (room == null) onFail(err ?: "not on the relay")
+            else dial(room, peerId, PairMode.Qr(secret)) { s -> ConnectionHub.beginPairing(s, name, plat, "qr") }
+        }
     }
 
     /** A socket that says `ABR1 <token>` as soon as it is connected, before OkHttp writes its upgrade. */
