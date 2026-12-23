@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -128,29 +129,28 @@ namespace AirBridge.Net
 
     /// <summary>
     /// "Through my server": every 20 seconds, for each paired device that is not connected and not on this network,
-    /// ask the relay where it is and dial into its pipe. Nothing runs while the switch is off or the app is stopped.
+    /// ask the relay where it is and dial into its pipe. Nothing runs while the switch is off.
     /// </summary>
     public static class RelayAuto
     {
         private static Timer? _timer;
         private static int _busy;
-        private static PeerService? _svc;
 
-        public static void Start(PeerService svc)
+        /// <summary>Called at startup (see <see cref="RelayBoot"/>) and whenever the switch or its server changes.</summary>
+        public static void Restart()
         {
-            _svc = svc;
             _timer?.Dispose();
             _timer = null;
             if (!Relay.On) return;
-            _timer = new Timer(_ => _ = TickAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(20));
+            // A short delay first: at startup the network half is created a moment after the settings are read.
+            _timer = new Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(20));
         }
-
-        public static void Stop() { _timer?.Dispose(); _timer = null; }
 
         private static async Task TickAsync()
         {
-            var svc = _svc;
-            if (svc == null || !Relay.On) return;
+            if (!Relay.On) return;
+            var svc = AirBridge.App.Peers;
+            if (svc == null) return;
             if (Interlocked.Exchange(ref _busy, 1) == 1) return;
             try
             {
@@ -161,11 +161,29 @@ namespace AirBridge.Net
                     // Announces itself on this network right now: the local network is the road, not the server.
                     if (svc.Discovery.Find(p.Id) != null) continue;
                     var room = await Relay.FindAsync(p.Id).ConfigureAwait(false);
-                    if (room != null) svc.JoinRelay(room, p.Id);
+                    if (room == null) continue;
+                    if (svc.HasReadySession(p.Id)) continue;
+                    var ws = await Relay.DialAsync(room, CancellationToken.None).ConfigureAwait(false);
+                    if (ws == null) continue;
+                    var s = new Session(ws, SessionRole.Outbound, svc, room.DataHost, room.DataPort,
+                                        new OutboundIntent { ExpectedPeerId = p.Id });
+                    svc.RunSession(s);
                 }
             }
             catch (Exception ex) { Log.Warn($"relay tick: {ex.Message}"); }
             finally { Interlocked.Exchange(ref _busy, 0); }
+        }
+    }
+
+    /// <summary>Wires the switch up at startup without touching the big files: the module initialiser runs once, when
+    /// this assembly is loaded, and "through my server" restarts itself whenever the setting changes.</summary>
+    internal static class RelayBoot
+    {
+        [ModuleInitializer]
+        internal static void Init()
+        {
+            UiSettings.RelayChanged += RelayAuto.Restart;
+            RelayAuto.Restart();
         }
     }
 }
