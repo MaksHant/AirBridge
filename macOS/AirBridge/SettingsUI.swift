@@ -220,14 +220,18 @@ extension Relay {
 
 // MARK: - The simple mode: one switch, no rooms
 
-/// While the switch is on, this Mac tells the relay it is online (so its paired devices can reach it)
-/// and looks for the paired devices itself. Nothing here runs when the switch is off.
+/// While the switch is on, this Mac tells the relay it is online (so its paired devices can reach it) and looks
+/// for the paired devices it is the one to dial. Nothing here runs when the switch is off.
 @MainActor
 final class RelayAuto {
     static let shared = RelayAuto()
     private var timer: Timer?
     private var busy = false
     private var hosting = false
+    /// Since when a device waits for the server, so the phone has a moment to find this Mac on the local network
+    /// first (it sweeps the addresses of this network by itself).
+    private var waitingSince: [String: Date] = [:]
+    private var soon = false
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: Relay.onKey) }
 
@@ -249,6 +253,7 @@ final class RelayAuto {
         timer?.invalidate()
         timer = nil
         hosting = false
+        waitingSince = [:]
     }
 
     private func tick() async {
@@ -270,15 +275,31 @@ final class RelayAuto {
             }
         }
 
-        // Only the device with the smaller id dials, so two devices never dial each other at once.
-        // The peer is known, so the key we share authenticates the session: no digits to compare.
+        // Only the device with the smaller id dials, so two devices never dial each other through the relay at
+        // once. The peer is known, so the key we share authenticates the session: no digits to compare.
         for p in PeerStore.shared.all() where p.id < Identity.id {
-            if PeerManager.shared.hasReady(p.id) { continue }
+            if PeerManager.shared.hasReady(p.id) { waitingSince[p.id] = nil; continue }
             // Announces itself on this Wi-Fi right now: the local network is the road to take, not the server.
-            if AppModel.shared.hosts.contains(where: { $0.id == p.id }) { continue }
+            if AppModel.shared.hosts.contains(where: { $0.id == p.id }) { waitingSince[p.id] = nil; continue }
+            // A phone on the same network finds this Mac by itself (it sweeps the addresses while no relay session
+            // is up), so the server is only used when it stays silent for a few seconds.
+            let since = waitingSince[p.id] ?? Date()
+            waitingSince[p.id] = since
+            if Date().timeIntervalSince(since) < 5 { lookAgainSoon(); continue }
             if let room = try? await Relay.find(id: p.id) {
                 PeerManager.shared.joinRelay(room, peerId: p.id)
             }
+        }
+    }
+
+    /// Look again in a few seconds instead of waiting for the 20 s timer (the local network gets its chance first).
+    private func lookAgainSoon() {
+        guard !soon else { return }
+        soon = true
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            soon = false
+            await tick()
         }
     }
 }
@@ -443,8 +464,8 @@ struct SettingsView: View {
     }
 }
 
-/// The window that holds [SettingsView]: opened by the button in the menu bar panel (and by ⌘, when the app is
-/// in front). One window, brought forward every time.
+/// The window that holds [SettingsView]: opened by the button in the menu bar panel. One window, brought forward
+/// every time.
 @MainActor final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
     private var window: NSWindow?
