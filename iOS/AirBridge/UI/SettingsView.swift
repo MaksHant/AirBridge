@@ -13,6 +13,8 @@ struct SettingsView: View {
     @AppStorage(Relay.addressKey) private var relayAddress = ""
     @AppStorage(Relay.keyKey) private var relayKey = ""
     @AppStorage(Relay.onKey) private var relayOn = false
+    @State private var relayTest: String?
+    @State private var relayTesting = false
     @State private var muted: [String] = []
     @ObservedObject private var language = Language.shared
     @State private var clips = 0
@@ -117,15 +119,21 @@ struct SettingsView: View {
                 // "Through my server": the same switch the Mac and the Android phones have. The iPhone only asks the
                 // server where its paired devices are and dials into their rooms - it never announces itself.
                 Section {
-                    Toggle("Соединяться через мой сервер", isOn: $relayOn)
+                    Toggle(tr("Connect through my server"), isOn: $relayOn)
                         .onChange(of: relayOn) { _, v in RelayAuto.shared.setOn(v) }
                     TextField("https://relay.example.com", text: $relayAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("Ключ сервера", text: $relayKey)
-                } header: { Text("Мой сервер") } footer: {
-                    Text("Когда устройства не в одной сети Wi-Fi: iPhone спрашивает у сервера, где они, и подключается сам. Работает, пока AirBridge открыт; на компьютере и на Android-телефоне этот же тумблер должен быть включён.")
+                    SecureField(tr("Server key"), text: $relayKey)
+                    Button(relayTesting ? tr("Testing…") : tr("Test")) { Task { await testRelay() } }
+                        .foregroundStyle(Ink.text)
+                        .disabled(relayTesting || relayAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if let relayTest {
+                        Text(relayTest).font(.caption).foregroundStyle(Ink.tertiary)
+                    }
+                } header: { Text(tr("Remote work through my server")) } footer: {
+                    Text(tr("When the devices are not on the same Wi-Fi. Works while AirBridge is open; the same switch must be on there too."))
                 }
 
                 Section {
@@ -146,6 +154,32 @@ struct SettingsView: View {
             .navigationDestination(isPresented: Binding(get: { testLanguageQuery != nil }, set: { if !$0 { testLanguageQuery = nil } })) {
                 LanguagePickerView(query: testLanguageQuery ?? "")
             }
+        }
+    }
+
+    /// "Test": is the relay there, and does it take this key. The server wants the key on every call, so a wrong one
+    /// comes back as 401 and is told apart from no answer at all.
+    private func testRelay() async {
+        relayTesting = true
+        relayTest = nil
+        defer { relayTesting = false }
+        let raw = relayAddress.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: raw + "/v1/health") else {
+            relayTest = tr("No answer from the server: {0}", "bad address")
+            return
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        let key = relayKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "X-Relay-Key") }
+        do {
+            let (_, response) = try await URLSession.shared.data(for: req)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            relayTest = code == 401 ? tr("The key was refused")
+                : (200...299).contains(code) ? tr("The server answers")
+                : tr("No answer from the server: {0}", String(code))
+        } catch {
+            relayTest = tr("No answer from the server: {0}", error.localizedDescription)
         }
     }
 
