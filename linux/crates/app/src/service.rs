@@ -219,6 +219,37 @@ pub async fn run(hint: LinkHint, notify: impl Fn(Notice) + Send + Sync + 'static
             }
         });
     }
+    // "Through my server" (issue #34): while the switch is on, every 20 seconds ask the relay where each paired
+    // device that is not connected is, and dial into its pipe. The session that comes up is the same as on a local
+    // network (the key both devices share authenticates it: no 6 digits); the relay only carries the bytes.
+    {
+        let (store, cfg, tx, sessions) = (store.clone(), cfg.clone(), tx.clone(), sessions.clone());
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(20));
+            loop {
+                every.tick().await;
+                let (on, address, key) = {
+                    let s = crate::settings::load(&net::store::default_dir());
+                    (s.relay_on, s.relay_address.trim().to_string(), s.relay_key.trim().to_string())
+                };
+                if !on || address.is_empty() {
+                    continue;
+                }
+                let live = sessions.connected();
+                let ids: Vec<String> = store.lock().unwrap().peers().filter(|(id, _)| !live.contains(id)).map(|(id, _)| id.clone()).collect();
+                for id in ids {
+                    let (cfg, tx, sessions) = (cfg.clone(), tx.clone(), sessions.clone());
+                    let (address, key) = (address.clone(), key.clone());
+                    tokio::spawn(async move {
+                        let Ok(room) = net::relay::find(&address, &key, &id) else { return };
+                        if let Err(e) = net::host::dial_relay(room, cfg, tx, sessions).await {
+                            eprintln!("airbridge: relay: {e}");
+                        }
+                    });
+                }
+            }
+        });
+    }
     // §6: files both ways.
     let files = crate::xfer::Hub::new(sessions.clone(), notify.clone());
     let (to_control, control_rx) = mpsc::unbounded_channel();
