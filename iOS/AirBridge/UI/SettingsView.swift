@@ -10,6 +10,9 @@ struct SettingsView: View {
     @AppStorage(Surfaces.liveKey) private var live = true
     @AppStorage(PhotoSaver.key) private var savePhotos = false
     @AppStorage(WakeLink.key) private var wake = false
+    @AppStorage(Relay.addressKey) private var relayAddress = ""
+    @AppStorage(Relay.keyKey) private var relayKey = ""
+    @AppStorage(Relay.onKey) private var relayOn = false
     @State private var muted: [String] = []
     @ObservedObject private var language = Language.shared
     @State private var clips = 0
@@ -109,6 +112,20 @@ struct SettingsView: View {
                             Button(tr("Forget"), role: .destructive) { PeerManager.shared.forget(peerId: d.id) }
                         }
                     }
+                }
+
+                // "Through my server": the same switch the Mac and the Android phones have. The iPhone only asks the
+                // server where its paired devices are and dials into their rooms - it never announces itself.
+                Section {
+                    Toggle("Соединяться через мой сервер", isOn: $relayOn)
+                        .onChange(of: relayOn) { _, v in RelayAuto.shared.setOn(v) }
+                    TextField("https://relay.example.com", text: $relayAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    SecureField("Ключ сервера", text: $relayKey)
+                } header: { Text("Мой сервер") } footer: {
+                    Text("Когда устройства не в одной сети Wi-Fi: iPhone спрашивает у сервера, где они, и подключается сам. Работает, пока AirBridge открыт; на компьютере и на Android-телефоне этот же тумблер должен быть включён.")
                 }
 
                 Section {
