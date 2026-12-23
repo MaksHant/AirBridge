@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">Mon serveur</string>
+    <string name="relay_switch">Passer par mon serveur</string>
+    <string name="relay_switch_sub">Quand les appareils ne sont pas sur le même Wi-Fi</string>
+    <string name="relay_address">Adresse du serveur</string>
+    <string name="relay_key">Clé du serveur</string>
+    <string name="relay_server_not_set">Non configuré</string>
+    <string name="relay_set_up">Configurer</string>
+    <string name="relay_edit">Modifier</string>
+    <string name="relay_dialog_title">Mon serveur</string>
+    <string name="relay_check">Tester</string>
+    <string name="relay_checking">Test en cours…</string>
+    <string name="relay_check_ok">Le serveur répond</string>
+    <string name="relay_check_bad_key">La clé a été refusée</string>
+    <string name="relay_check_failed">Pas de réponse du serveur : %1$s</string>
+    <string name="relay_state_connecting">Annonce sur le serveur…</string>
+    <string name="relay_state_waiting">Sur le serveur, en attente de vos appareils</string>
+    <string name="relay_state_error">Le serveur n'a pas répondu : %1$s</string>
+    <string name="pair_relay_failed">Impossible de joindre cet appareil via le serveur (%1$s). « Mon serveur » doit y être activé, et les deux appareils doivent utiliser le même serveur et la même clé.</string>
+    <string name="more_ways">Autres façons</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">par le serveur</string>
+    <string name="chan_nearby">À proximité</string>
+    <string name="send_to_airbridge">Vers AirBridge</string>
+</resources>
