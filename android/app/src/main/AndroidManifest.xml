@@ -186,16 +186,6 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- The "Paste" of a clipboard text that came from another device: it waited in the notification
-             instead of landing on the clipboard by itself, and this puts it there when the user taps. -->
-        <activity
-            android:name=".clipboard.ClipInActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
         <!-- "Send to AirBridge" in the text selection menu (long-press on text): the selection goes to the
              connected devices, the same as a clipboard push the user asked for. Works on any text field. -->
         <activity
