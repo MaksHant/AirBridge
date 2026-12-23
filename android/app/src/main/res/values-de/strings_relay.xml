@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">Mein Server</string>
+    <string name="relay_switch">Über meinen Server verbinden</string>
+    <string name="relay_switch_sub">Wenn die Geräte nicht im selben WLAN sind</string>
+    <string name="relay_address">Serveradresse</string>
+    <string name="relay_key">Serverschlüssel</string>
+    <string name="relay_server_not_set">Nicht eingerichtet</string>
+    <string name="relay_set_up">Einrichten</string>
+    <string name="relay_edit">Ändern</string>
+    <string name="relay_dialog_title">Mein Server</string>
+    <string name="relay_check">Testen</string>
+    <string name="relay_checking">Wird getestet…</string>
+    <string name="relay_check_ok">Der Server antwortet</string>
+    <string name="relay_check_bad_key">Der Schlüssel wurde abgelehnt</string>
+    <string name="relay_check_failed">Keine Antwort vom Server: %1$s</string>
+    <string name="relay_state_connecting">Melde mich am Server an…</string>
+    <string name="relay_state_waiting">Auf dem Server, warte auf deine Geräte</string>
+    <string name="relay_state_error">Der Server hat nicht geantwortet: %1$s</string>
+    <string name="pair_relay_failed">Das Gerät war über den Server nicht erreichbar (%1$s). Dort muss „Mein Server“ an sein, und beide Geräte brauchen denselben Server und Schlüssel.</string>
+    <string name="more_ways">Andere Wege</string>
+    <string name="chan_wifi">WLAN</string>
+    <string name="chan_relay">über meinen Server</string>
+    <string name="chan_nearby">In der Nähe</string>
+    <string name="send_to_airbridge">An AirBridge</string>
+</resources>
