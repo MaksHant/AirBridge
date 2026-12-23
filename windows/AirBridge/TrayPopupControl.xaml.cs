@@ -290,6 +290,12 @@ namespace AirBridge
             CaptureKeysSwitch.IsChecked = UiSettings.CaptureKeyboard;
             HomeKeysSwitch.IsChecked = UiSettings.ShortcutsLikeThisPc;
 
+            // My server (issue #34): the switch, its address and its key; what is being typed is never overwritten.
+            RelaySwitch.IsChecked = UiSettings.RelayOn;
+            RelayBox.Visibility = UiSettings.RelayOn ? Visibility.Visible : Visibility.Collapsed;
+            if (!RelayAddressBox.IsKeyboardFocused) RelayAddressBox.Text = UiSettings.RelayAddress;
+            if (!RelayKeyBox.IsKeyboardFocused) RelayKeyBox.Text = UiSettings.RelayKey;
+
             // control / lease status
             string? control = peers.ControlStatus;
             ControlBand.Visibility = control == null ? Visibility.Collapsed : Visibility.Visible;
@@ -724,6 +730,37 @@ namespace AirBridge
         private void ToggleGlass_Click(object sender, RoutedEventArgs e) => UiSettings.Glass = GlassSwitch.IsChecked == true;
         private void ToggleCaptureKeys_Click(object sender, RoutedEventArgs e) => UiSettings.CaptureKeyboard = CaptureKeysSwitch.IsChecked == true;
         private void ToggleHomeKeys_Click(object sender, RoutedEventArgs e) => UiSettings.ShortcutsLikeThisPc = HomeKeysSwitch.IsChecked == true;
+
+        // ------------------------------------------------------------------ Settings › My server (issue #34)
+
+        private void ToggleRelay_Click(object sender, RoutedEventArgs e)
+        {
+            SaveRelay();
+            UiSettings.RelayOn = RelaySwitch.IsChecked == true;
+            Refresh();
+        }
+
+        /// <summary>The address and the key go in as typed; the relay restarts itself on RelayChanged.</summary>
+        private void SaveRelay()
+        {
+            if (UiSettings.RelayAddress != RelayAddressBox.Text) UiSettings.RelayAddress = RelayAddressBox.Text;
+            if (UiSettings.RelayKey != RelayKeyBox.Text) UiSettings.RelayKey = RelayKeyBox.Text;
+        }
+
+        private void RelaySave_Click(object sender, RoutedEventArgs e)
+        {
+            SaveRelay();
+            RelayStatusText.Visibility = Visibility.Visible;
+            RelayStatusText.Text = Words.T("Saved");
+        }
+
+        private async void RelayTest_Click(object sender, RoutedEventArgs e)
+        {
+            SaveRelay();
+            RelayStatusText.Visibility = Visibility.Visible;
+            RelayStatusText.Text = Words.T("Testing…");
+            RelayStatusText.Text = await Relay.CheckAsync();
+        }
 
         private void ToggleStartup_Click(object sender, RoutedEventArgs e)
         {
