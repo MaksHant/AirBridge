@@ -273,6 +273,25 @@ nonisolated final class PeerManager: @unchecked Sendable {
         }
     }
 
+    // MARK: Relay (the same session, carried through a self-hosted server)
+
+    /// A room we dial into: the iPhone is always the client (it cannot hold a pipe open), and with a known [peerId]
+    /// the key both devices already share authenticates the session, so there are no 6 digits to compare. Without
+    /// one (a room typed by hand) the digits are shown.
+    func joinRelay(_ room: RelayRoom, peerId: String? = nil) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let ws = WebSocket(transport: RelayTransport(room: room), role: .client, queue: self.queue)
+            let s = Session(ws: ws, role: .client, queue: self.queue, manager: self,
+                            expectedPeerId: peerId, pairing: peerId == nil ? .confirm : nil)
+            self.pending[ObjectIdentifier(s)] = s
+            s.start()
+        }
+    }
+
+    /// True when this device is connected to us through the relay right now (not over the local network).
+    func throughRelay(_ id: String) -> Bool { ready[id]?.ws.transport is RelayTransport }
+
     func connect(peerId: String) {
         queue.async { [self] in
             guard PeerStore.shared.hasKey(peerId) else { return }
@@ -525,8 +544,12 @@ nonisolated final class PeerManager: @unchecked Sendable {
         let stored = PeerStore.shared.all()
         let storedIds = Set(stored.map(\.id))
         let devices = stored.map { p in
-            DeviceRow(id: p.id, name: ready[p.id]?.peerName ?? p.name, plat: p.plat, connected: ready[p.id] != nil,
-                      outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
+            // The row of a connected device says how it is reached when that is not the local network: through the
+            // relay it says so next to the name.
+            let relay = ready[p.id] != nil && (ready[p.id]?.ws.transport is RelayTransport)
+            let name = relay ? "\(p.name) · реле" : p.name
+            return DeviceRow(id: p.id, name: name, plat: p.plat, connected: ready[p.id] != nil,
+                             outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
         }.sorted { a, b in // connected ones first everywhere, then by name
             a.connected != b.connected ? a.connected : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
