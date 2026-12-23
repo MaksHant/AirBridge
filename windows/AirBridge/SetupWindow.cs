@@ -19,7 +19,7 @@ namespace AirBridge
     public sealed class SetupWindow : Window
     {
         private sealed record Step(string Glyph, string Title, string Why, string Without, string Action,
-            Func<Task<StepState>> State, Func<Task> Run, string[]? How = null);
+            Func<Task<StepState>> State, Func<Task> Run, string[]? How = null, Func<UIElement>? Fields = null);
         private enum StepState { Done, Todo, Optional }
 
         private static (string Glyph, string Title, string Text)[] Slides => new (string Glyph, string Title, string Text)[]
@@ -124,6 +124,15 @@ namespace AirBridge
                     Words.T("Your other devices don't see this PC's notifications."), Words.T("Allow"),
                     async () => await Phone.PcNotifSource.AccessAllowed() ? StepState.Done : StepState.Todo,
                     async () => { await Phone.PcNotifSource.RequestAccess(); }));
+            // "Through my server": the same switch the Mac and the phones have. Windows only dials into the room a
+            // phone or a Mac holds open - it never announces itself.
+            steps.Add(new("\uE774", "Через мой сервер",
+                "Когда устройства не в одной сети Wi-Fi: этот компьютер спрашивает у сервера, где телефон или Мак, и подключается сам.",
+                "Устройства соединяются только в одной сети Wi-Fi.",
+                "",
+                () => Task.FromResult(UiSettings.RelayOn && Relay.Address.Length > 0 ? StepState.Done : StepState.Todo),
+                () => Task.CompletedTask,
+                Fields: RelayFields));
             // AirBridge's widgets on the Widgets board: only the signed installer build can show them (WidgetFeed).
             if (Phone.WidgetFeed.Supported)
                 steps.Add(new("\uF0E2", Words.T("Widgets"),
@@ -140,6 +149,26 @@ namespace AirBridge
                 () => { (Application.Current.Windows.OfType<DisplayArrangementWindow>().FirstOrDefault() ?? new DisplayArrangementWindow()).Show(); return Task.CompletedTask; },
                 new[] { Words.T("To come back: push through the same side, or press Esc three times.") }));
             return steps;
+        }
+
+        /// <summary>The server's address, its key and the one switch. Written straight into the settings: every change
+        /// restarts the relay loop (RelayAuto), so there is nothing more to press.</summary>
+        private UIElement RelayFields()
+        {
+            var p = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
+            p.Children.Add(new TextBlock { Text = "Адрес сервера", FontSize = 12, Foreground = Res("AB.MutedForeground"), Margin = new Thickness(0, 0, 0, 4) });
+            var addr = new TextBox { Text = Relay.Address, MinWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
+            addr.TextChanged += (_, _) => Relay.Address = addr.Text;
+            p.Children.Add(addr);
+            p.Children.Add(new TextBlock { Text = "Ключ сервера", FontSize = 12, Foreground = Res("AB.MutedForeground"), Margin = new Thickness(0, 10, 0, 4) });
+            var key = new PasswordBox { Password = Relay.Key, MinWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
+            key.PasswordChanged += (_, _) => Relay.Key = key.Password;
+            p.Children.Add(key);
+            var on = new CheckBox { Content = "Соединяться через мой сервер", IsChecked = Relay.On, Margin = new Thickness(0, 14, 0, 0), Foreground = Res("AB.Foreground") };
+            on.Checked += (_, _) => Relay.On = true;
+            on.Unchecked += (_, _) => Relay.On = false;
+            p.Children.Add(on);
+            return p;
         }
 
         // MARK: Pages
@@ -217,6 +246,7 @@ namespace AirBridge
                 }
             }
             else body.Children.Add(new TextBlock { Text = (Words.T("Without it:") + " ") + s.Without, FontSize = 13.5, Foreground = Res("AB.MutedForeground"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
+            if (s.Fields != null) body.Children.Add(s.Fields());
             p.Children.Add(new Border { Background = Res("AB.Fill"), BorderBrush = Res("AB.Hairline"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(20, 18, 20, 20), Margin = new Thickness(0, 24, 0, 0), Child = body });
 
             if (state != StepState.Done && s.Action.Length > 0)
