@@ -3,6 +3,45 @@ import Network
 import Darwin
 import dnssd
 
+/// The interface this Mac's own network is on (Wi-Fi, Ethernet, or the phone's hotspot). A VPN turns its utun
+/// interface into the default route, and a socket that has not chosen its interface then goes into the tunnel,
+/// where the local network is not reachable: a local connection is bound to this interface instead.
+nonisolated enum LanInterface {
+    /// The ifindex of the local network interface, or nil when this Mac is on none (no Wi-Fi / Ethernet up).
+    static func index() -> UInt32? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+        var best: (index: UInt32, rank: Int)?
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = cursor {
+            defer { cursor = cur.pointee.ifa_next }
+            guard let sa = cur.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let flags = Int32(cur.pointee.ifa_flags)
+            guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else { continue }
+            let name = String(cString: cur.pointee.ifa_name)
+            // Tunnels and Apple's peer-to-peer links are never the local network.
+            let skip = ["utun", "ppp", "ipsec", "gif", "stf", "awdl", "llw", "bridge", "anpi", "vmenet"]
+            if skip.contains(where: { name.hasPrefix($0) }) { continue }
+            // A private IPv4 only: that is what a LAN has.
+            var addr = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            inet_ntop(AF_INET, &addr, &buf, socklen_t(buf.count))
+            let ip = String(cString: buf)
+            let first = ip.split(separator: ".").first.flatMap { Int($0) } ?? 0
+            let second = ip.split(separator: ".").dropFirst().first.flatMap { Int($0) } ?? 0
+            let isPrivate = first == 10 || (first == 172 && (16...31).contains(second)) || (first == 192 && second == 168)
+            guard isPrivate else { continue }
+            let idx = if_nametoindex(cur.pointee.ifa_name)
+            guard idx != 0 else { continue }
+            // en0 (Wi-Fi / Ethernet) before anything else the system adds.
+            let rank = name.hasPrefix("en") ? 0 : 1
+            if best == nil || rank < best!.rank { best = (idx, rank) }
+        }
+        return best?.index
+    }
+}
+
 /// The byte stream under a [WebSocket]: a plain BSD socket ([SocketTransport]) or a Network.framework connection
 /// ([NWTransport]). Every callback runs on the queue passed to `start`; nothing is called after `onEnd`.
 ///
@@ -27,9 +66,10 @@ nonisolated enum Transports {
     static func dial(_ endpoint: NWEndpoint) -> ByteTransport {
         switch endpoint {
         case .hostPort(let host, let port):
-            return SocketTransport(host: WebSocket.hostString(host), port: port.rawValue)
+            // A local dial: bound to this Mac's own network interface, so a VPN tunnel does not swallow it.
+            return SocketTransport(host: WebSocket.hostString(host), port: port.rawValue, local: true)
         case .service(let name, let type, let domain, _):
-            return SocketTransport(service: name, type: type, domain: domain)
+            return SocketTransport(service: name, type: type, domain: domain, local: true)
         default:
             let params = WebSocket.tcpParameters()
             (params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
@@ -37,7 +77,7 @@ nonisolated enum Transports {
         }
     }
 
-    static func posixError(_ code: Int32 = errno) -> Error { NSError(domain: NSPOSIXErrorDomain, code: Int(code)) }
+    static func posixError(_ code: Int32 = errno) -> Error { NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: nil) }
 }
 
 // MARK: - Plain socket
@@ -52,6 +92,8 @@ nonisolated final class SocketTransport: ByteTransport, @unchecked Sendable {
     private(set) var remotePort: UInt16?
 
     private let target: Target
+    /// Bind the socket to this Mac's own network interface (the local network, around a VPN tunnel).
+    private let local: Bool
     private var queue: DispatchQueue!
     private var fd: Int32 = -1
     private var connected = false
@@ -68,11 +110,13 @@ nonisolated final class SocketTransport: ByteTransport, @unchecked Sendable {
     private var readBuffer = [UInt8](repeating: 0, count: 1 << 20)
 
     private static let connectTimeout: TimeInterval = 8
+    /// `IP_BOUND_IF` (sys/socket.h): the socket goes out this interface, whatever the default route says.
+    private static let IP_BOUND_IF_OPT: Int32 = 25
 
     /// A connection [Server] accepted.
-    init(accepted fd: Int32) { target = .accepted(fd) }
-    init(host: String, port: UInt16) { target = .host(host, port) }
-    init(service name: String, type: String, domain: String) { target = .service(name, type, domain) }
+    init(accepted fd: Int32) { target = .accepted(fd); local = false }
+    init(host: String, port: UInt16, local: Bool = false) { target = .host(host, port); self.local = local }
+    init(service name: String, type: String, domain: String, local: Bool = false) { target = .service(name, type, domain); self.local = local }
 
     func start(queue: DispatchQueue) {
         self.queue = queue
@@ -168,6 +212,12 @@ nonisolated final class SocketTransport: ByteTransport, @unchecked Sendable {
         let s = socket(Int32(family), SOCK_STREAM, IPPROTO_TCP)
         guard s >= 0 else { lastError = Transports.posixError(); connectNext(); return }
         configure(s)
+        // A local dial goes out this Mac's own network interface: with a VPN on, the default route is the tunnel,
+        // and the local address would be unreachable through it.
+        if local, family == UInt8(AF_INET), let idx = LanInterface.index() {
+            var interface = idx
+            setsockopt(s, IPPROTO_IP, Self.IP_BOUND_IF_OPT, &interface, socklen_t(MemoryLayout<UInt32>.size))
+        }
         let r = addr.withUnsafeBytes { Darwin.connect(s, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), socklen_t(addr.count)) }
         if r == 0 { fd = s; finishConnect(); return }
         guard errno == EINPROGRESS else { lastError = Transports.posixError(); close(s); connectNext(); return }
@@ -523,7 +573,8 @@ nonisolated final class RelayTransport: ByteTransport, @unchecked Sendable {
 
     init(host: String, port: UInt16, token: String) {
         self.token = token
-        self.inner = SocketTransport(host: host, port: port)
+        // Not a local dial: this one goes to the server on the internet, through whatever route there is (VPN too).
+        self.inner = SocketTransport(host: host, port: port, local: false)
     }
 
     convenience init(room: RelayRoom) {
