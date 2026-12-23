@@ -32,6 +32,8 @@ struct AirBridgeApp: App {
                 model.loadReceived()
                 AirWebSession.shared.returned()
                 Surfaces.appActive(true)
+                // "Through my server": look at the relay right away, not in 20 seconds.
+                RelayAuto.shared.start()
             case .background:
                 Surfaces.appActive(false)
                 Background.left()
@@ -76,6 +78,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         PeerManager.shared.start()
         ClipboardSync.shared.start()
         BatterySharer.shared.start()
+        // The "connect through my server" switch, if it is on: finds the paired devices on the relay.
+        RelayAuto.shared.start()
     }
 }
 
