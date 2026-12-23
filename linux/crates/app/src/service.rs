@@ -17,6 +17,32 @@ use tokio::sync::mpsc;
 /// Text clipboard, and showing other devices' screens with this computer's own pointer shaped like theirs (§8.7).
 const CAPS: &[&str] = &[caps::CLIP, caps::XFER, caps::MIRROR_SINK, caps::MIRROR_CURSOR, caps::NOTIF_SINK, caps::CALL_SINK, caps::CALL_RING, caps::CALL_RING_PICK, caps::BATTERY_SINK, caps::CLIP_MEDIA, caps::SCREENTIME_SINK];
 
+/// What the relay is doing for this computer right now (issue #34): the line under "My server" in Settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum RelayNow {
+    /// The switch is off, or the address is empty: this computer is not on the relay.
+    #[default]
+    Off,
+    /// Finding out where this computer is on the server (`here`).
+    Connecting,
+    /// On the server: the paired devices can reach this computer through it.
+    Waiting,
+    /// The server did not answer: why.
+    Failed(String),
+}
+
+/// What "Test" in Settings › My server said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RelayTest {
+    Testing,
+    /// The server answered and took the key.
+    Ok,
+    /// It answered 401: the key is not the server's.
+    BadKey,
+    /// Nothing came back: why.
+    Failed(String),
+}
+
 /// For the front end.
 #[derive(Debug, Clone)]
 pub enum Notice {
@@ -55,6 +81,10 @@ pub enum Notice {
     Call(Option<crate::notif::CallItem>),
     /// A device's battery (`None` = gone with the device).
     Battery { id: String, level: Option<(u8, bool)> },
+    /// My server: what the relay is doing for this computer now.
+    Relay(RelayNow),
+    /// My server: what the "Test" button heard back.
+    RelayTest(RelayTest),
 }
 
 /// From the front end.
@@ -87,6 +117,8 @@ pub enum Command {
     Rename { name: String },
     /// A switch or the clipboard filters changed in Settings: everyone reads them again.
     SettingsChanged,
+    /// Settings › My server: is the server there, and does it take this key.
+    RelayCheck,
     /// Pro mirroring: the setup's steps, use it or not for a phone, forget it.
     #[cfg(target_os = "linux")]
     ProSetup(crate::promirror::Setup),
@@ -219,29 +251,69 @@ pub async fn run(hint: LinkHint, notify: impl Fn(Notice) + Send + Sync + 'static
             }
         });
     }
-    // "Through my server" (issue #34): while the switch is on, every 20 seconds ask the relay where each paired
-    // device that is not connected is, and dial into its pipe. The session that comes up is the same as on a local
-    // network (the key both devices share authenticates it: no 6 digits); the relay only carries the bytes.
+    // "Through my server" (issue #34): while the switch is on, this computer holds a pipe on the relay (`here`), so its
+    // paired devices reach it there, and dials the ones it is the one to dial (`find`): only the device with the
+    // smaller id dials, so the two never dial each other through the relay at once. The session that comes up is the
+    // one of a local network (the key both devices share authenticates it: no 6 digits to compare); the relay only
+    // carries the bytes. A pipe that dies (the relay restarted, the network changed) is announced again.
+    let relay_wake = Arc::new(tokio::sync::Notify::new());
     {
-        let (store, cfg, tx, sessions) = (store.clone(), cfg.clone(), tx.clone(), sessions.clone());
+        let (store, cfg, tx, sessions, notify, wake) = (store.clone(), cfg.clone(), tx.clone(), sessions.clone(), notify.clone(), relay_wake.clone());
         tokio::spawn(async move {
+            let mut hosting: Option<tokio::task::JoinHandle<()>> = None;
+            let mut said: Option<RelayNow> = None;
             let mut every = tokio::time::interval(std::time::Duration::from_secs(20));
+            let mut say = move |n: RelayNow| {
+                if said.as_ref() != Some(&n) {
+                    said = Some(n.clone());
+                    notify(Notice::Relay(n));
+                }
+            };
             loop {
-                every.tick().await;
+                tokio::select! {
+                    _ = every.tick() => {}
+                    _ = wake.notified() => {}
+                }
                 let (on, address, key) = {
                     let s = crate::settings::load(&net::store::default_dir());
                     (s.relay_on, s.relay_address.trim().to_string(), s.relay_key.trim().to_string())
                 };
                 if !on || address.is_empty() {
+                    if let Some(h) = hosting.take() {
+                        h.abort();
+                    }
+                    say(RelayNow::Off);
                     continue;
                 }
+                if hosting.as_ref().is_some_and(|h| h.is_finished()) {
+                    hosting = None;
+                }
+                if hosting.is_none() {
+                    say(RelayNow::Connecting);
+                    let id = store.lock().unwrap().me.id.clone();
+                    let (a, k) = (address.clone(), key.clone());
+                    match tokio::task::spawn_blocking(move || net::relay::here(&a, &k, &id)).await {
+                        Ok(Ok(room)) => {
+                            let (cfg, tx, sessions) = (cfg.clone(), tx.clone(), sessions.clone());
+                            hosting = Some(tokio::spawn(async move {
+                                if let Err(e) = net::host::serve_relay(room, cfg, tx, sessions).await {
+                                    eprintln!("airbridge: relay: {e}");
+                                }
+                            }));
+                            say(RelayNow::Waiting);
+                        }
+                        Ok(Err(e)) => say(RelayNow::Failed(e)),
+                        Err(e) => say(RelayNow::Failed(e.to_string())),
+                    }
+                }
+                let me = store.lock().unwrap().me.id.clone();
                 let live = sessions.connected();
-                let ids: Vec<String> = store.lock().unwrap().peers().filter(|(id, _)| !live.contains(id)).map(|(id, _)| id.clone()).collect();
+                let ids: Vec<String> = store.lock().unwrap().peers().filter(|(id, _)| !live.contains(id) && id.as_str() < me.as_str()).map(|(id, _)| id.clone()).collect();
                 for id in ids {
                     let (cfg, tx, sessions) = (cfg.clone(), tx.clone(), sessions.clone());
                     let (address, key) = (address.clone(), key.clone());
                     tokio::spawn(async move {
-                        let Ok(room) = net::relay::find(&address, &key, &id) else { return };
+                        let Ok(Ok(room)) = tokio::task::spawn_blocking(move || net::relay::find(&address, &key, &id)).await else { return };
                         if let Err(e) = net::host::dial_relay(room, cfg, tx, sessions).await {
                             eprintln!("airbridge: relay: {e}");
                         }
@@ -555,6 +627,7 @@ pub async fn run(hint: LinkHint, notify: impl Fn(Notice) + Send + Sync + 'static
                     }
                     Some(Command::SettingsChanged) => {
                         clip.reload();
+                        relay_wake.notify_one();
                         let _ = to_notif.send(crate::notif::ToNotif::Settings);
                         #[cfg(target_os = "linux")]
                         let _ = to_iphone.send(crate::iphone::ToPhone::Refresh);
@@ -562,6 +635,21 @@ pub async fn run(hint: LinkHint, notify: impl Fn(Notice) + Send + Sync + 'static
                         let _ = to_desk.send(crate::deskshare::ToDesk::Settings);
                         let _ = to_st.send(crate::screentime::ToSt::Settings);
                         let _ = to_control.send(crate::control::ToControl::Settings);
+                    }
+                    Some(Command::RelayCheck) => {
+                        let s = crate::settings::load(&net::store::default_dir());
+                        let (address, key) = (s.relay_address.trim().to_string(), s.relay_key.trim().to_string());
+                        let notify = notify.clone();
+                        notify(Notice::RelayTest(RelayTest::Testing));
+                        tokio::spawn(async move {
+                            let said = match tokio::task::spawn_blocking(move || net::relay::health(&address, &key)).await {
+                                Ok(net::relay::Reach::Ok) => RelayTest::Ok,
+                                Ok(net::relay::Reach::BadKey) => RelayTest::BadKey,
+                                Ok(net::relay::Reach::Failed(e)) => RelayTest::Failed(e),
+                                Err(e) => RelayTest::Failed(e.to_string()),
+                            };
+                            notify(Notice::RelayTest(said));
+                        });
                     }
                     Some(Command::ScreenTimeLooking) => {
                         let _ = to_st.send(crate::screentime::ToSt::Looking);
