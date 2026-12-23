@@ -203,17 +203,17 @@ import CryptoKit
     static func pick(cap: String, then: @escaping (String) -> Void) {
         let peers = PeerManager.shared.peers().filter { $0.caps.contains(cap) }
         guard !peers.isEmpty else {
-            AppModel.shared.notice("Нет подключённых устройств")
+            AppModel.shared.notice(tr("No devices connected"))
             return
         }
         if peers.count == 1 { then(peers[0].id); return }
         let alert = NSAlert()
-        alert.messageText = "Отправить на"
+        alert.messageText = tr("Send to")
         let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
         pop.addItems(withTitles: peers.map(\.name))
         alert.accessoryView = pop
-        alert.addButton(withTitle: "Отправить")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: tr("Send"))
+        alert.addButton(withTitle: tr("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             let i = pop.indexOfSelectedItem
@@ -254,7 +254,7 @@ import CryptoKit
         }
         let png = pb.data(forType: .png) ?? pb.data(forType: .tiff).flatMap { png(from: $0) }
         if let png { image(png, to: peerId); return }
-        AppModel.shared.notice("В буфере нечего отправить")
+        AppModel.shared.notice(tr("Nothing to send"))
     }
 }
 
@@ -282,7 +282,7 @@ import CryptoKit
         let hasText = pb.string(forType: .string)?.isEmpty == false
         let hasImage = pb.data(forType: .png) != nil || pb.data(forType: .tiff) != nil
         guard hasFiles || hasText || hasImage else {
-            AppModel.shared.notice("В буфере нечего отправить")
+            AppModel.shared.notice(tr("Nothing to send"))
             return
         }
         let cap = hasFiles ? "xfer" : (hasImage && !hasText ? "clip_media" : "clip")
