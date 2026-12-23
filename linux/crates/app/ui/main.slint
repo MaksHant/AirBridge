@@ -524,6 +524,14 @@ export component MainWindow inherits Window {
     in property <bool> can-talk-here: false;
     in-out property <bool> phone-battery: true;
     in-out property <bool> track-screen-time: true;
+    /// My server (issue #34): the relay this computer connects through, its address and its key.
+    in-out property <bool> relay-on;
+    in-out property <string> relay-address;
+    in-out property <string> relay-key;
+    /// What "Test" said, or what the relay is doing now; empty while the switch is off.
+    in property <string> relay-text;
+    callback relay-save(string, string);
+    callback relay-check();
     /// A Settings switch by its settings.json name.
     callback set-flag(string, bool);
     // The drop dock: files dropped on this window are sent ("Send report.pdf to:" when it isn't clear to whom).
@@ -913,6 +921,33 @@ export component MainWindow inherits Window {
                     SettingRow { title: W.t("Desktop widgets"); hint: W.t("Batteries and Screen Time on the desktop, under your windows"); checked <=> root.desktop-widgets; toggled(on) => { root.set-flag("desktop_widgets", on); } }
                     SettingRow { title: W.t("This computer's screen time"); hint: W.t(root.st-hint); checked <=> root.track-screen-time; toggled(on) => { root.set-flag("track_screen_time", on); } }
                     SettingRow { title: W.t("Tell me about new versions"); hint: W.t("Looks when AirBridge starts. Nothing about you is sent"); checked <=> root.update-check; toggled(on) => { root.set-flag("update_check", on); } }
+                    // My server (issue #34): a relay of one's own, for when the devices are not on one Wi-Fi.
+                    SettingRow { title: W.t("Connect through my server"); hint: W.t("For when the devices are not on the same Wi-Fi"); checked <=> root.relay-on; toggled(on) => { root.set-flag("relay_on", on); } }
+                    if root.relay-on: VerticalLayout {
+                        padding-top: 11px;
+                        padding-bottom: 11px;
+                        spacing: 8px;
+                        Field {
+                            text <=> root.relay-address;
+                            hint: "https://relay.example.com";
+                            label: W.t("Server address");
+                            accepted(t) => { root.relay-save(t, root.relay-key); }
+                        }
+                        Field {
+                            text <=> root.relay-key;
+                            hint: W.t("Server key");
+                            label: W.t("Server key");
+                            accepted(t) => { root.relay-save(root.relay-address, t); }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Btn { label: W.t("Save"); clicked => { root.relay-save(root.relay-address, root.relay-key); } }
+                            Btn { label: W.t("Test"); enabled: root.relay-address != ""; clicked => { root.relay-save(root.relay-address, root.relay-key); root.relay-check(); } }
+                        }
+                        if root.relay-text != "": Text { height: self.preferred-height + W.deep; text: root.relay-text; color: Ink.secondary; font-size: 12px; wrap: word-wrap; }
+                        Hairline { }
+                    }
                 }
                 if root.page == "settings" && root.settings-tab == 1: VerticalLayout {
                     SettingRow { title: W.t("Phone notifications"); hint: W.t("Show them on this computer"); checked <=> root.phone-notifs; toggled(on) => { root.set-flag("phone_notifs", on); } }
