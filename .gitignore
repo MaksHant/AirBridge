@@ -1,1 +1,6 @@
 .DS_Store
+# Python bytecode made by tools/i18n (it runs on a Mac, it is not source)
+__pycache__/
+*.pyc
+# Android Studio's own folder
+android/.idea/
