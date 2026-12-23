@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">माझा सर्व्हर</string>
+    <string name="relay_switch">माझ्या सर्व्हरद्वारे कनेक्ट करा</string>
+    <string name="relay_switch_sub">जेव्हा डिव्हाइस एकाच Wi-Fi वर नसतात</string>
+    <string name="relay_address">सर्व्हरचा पत्ता</string>
+    <string name="relay_key">सर्व्हर की</string>
+    <string name="relay_server_not_set">सेट नाही</string>
+    <string name="relay_set_up">सेट करा</string>
+    <string name="relay_edit">बदला</string>
+    <string name="relay_dialog_title">माझा सर्व्हर</string>
+    <string name="relay_check">तपासा</string>
+    <string name="relay_checking">तपासत आहे…</string>
+    <string name="relay_check_ok">सर्व्हर प्रतिसाद देत आहे</string>
+    <string name="relay_check_bad_key">की नाकारली गेली</string>
+    <string name="relay_check_failed">सर्व्हरकडून प्रतिसाद नाही: %1$s</string>
+    <string name="relay_state_connecting">सर्व्हरवर घोषणा करत आहे…</string>
+    <string name="relay_state_waiting">सर्व्हरवर, तुमच्या डिव्हाइसची वाट</string>
+    <string name="relay_state_error">सर्व्हरने प्रतिसाद दिला नाही: %1$s</string>
+    <string name="pair_relay_failed">सर्व्हरद्वारे त्या डिव्हाइसपर्यंत पोहोचलो नाही (%1$s). त्यावर «माझा सर्व्हर» सुरू असावा आणि दोन्ही डिव्हाइसवर तोच सर्व्हर व की असावी.</string>
+    <string name="more_ways">इतर मार्ग</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">सर्व्हरद्वारे</string>
+    <string name="chan_nearby">जवळ</string>
+    <string name="send_to_airbridge">AirBridge कडे</string>
+</resources>
