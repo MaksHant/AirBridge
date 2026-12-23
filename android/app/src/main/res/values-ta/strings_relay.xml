@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">என் சேவையகம்</string>
+    <string name="relay_switch">என் சேவையகம் வழியாக இணை</string>
+    <string name="relay_switch_sub">சாதனங்கள் ஒரே Wi-Fi-ல் இல்லாதபோது</string>
+    <string name="relay_address">சேவையக முகவரி</string>
+    <string name="relay_key">சேவையக விசை</string>
+    <string name="relay_server_not_set">அமைக்கப்படவில்லை</string>
+    <string name="relay_set_up">அமை</string>
+    <string name="relay_edit">மாற்று</string>
+    <string name="relay_dialog_title">என் சேவையகம்</string>
+    <string name="relay_check">சோதி</string>
+    <string name="relay_checking">சோதிக்கிறது…</string>
+    <string name="relay_check_ok">சேவையகம் பதிலளிக்கிறது</string>
+    <string name="relay_check_bad_key">விசை மறுக்கப்பட்டது</string>
+    <string name="relay_check_failed">சேவையகத்திலிருந்து பதில் இல்லை: %1$s</string>
+    <string name="relay_state_connecting">சேவையகத்தில் அறிவிக்கிறது…</string>
+    <string name="relay_state_waiting">சேவையகத்தில், உங்கள் சாதனங்களுக்காகக் காத்திருக்கிறது</string>
+    <string name="relay_state_error">சேவையகம் பதிலளிக்கவில்லை: %1$s</string>
+    <string name="pair_relay_failed">சேவையகம் வழியாக அந்தச் சாதனத்தை அடைய முடியவில்லை (%1$s). அதில் «என் சேவையகம்» இயக்கத்தில் இருக்க வேண்டும், இரு சாதனங்களும் ஒரே சேவையகத்தையும் விசையையும் பயன்படுத்த வேண்டும்.</string>
+    <string name="more_ways">மற்ற வழிகள்</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">சேவையகம் வழியாக</string>
+    <string name="chan_nearby">அருகில்</string>
+    <string name="send_to_airbridge">AirBridge-க்கு</string>
+</resources>
