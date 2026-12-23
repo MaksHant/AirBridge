@@ -483,6 +483,24 @@ pub fn run(addr: service::LinkHint, background: bool, show: Option<String>) -> R
                 draw(&w, &now);
             }
         });
+        // My server (issue #34): the address and its key, kept as typed; the switch itself goes through set_flag above.
+        let (w, c) = (window.as_weak(), commands.clone());
+        window.on_relay_save(move |address, key| {
+            let dir = net::store::default_dir();
+            let mut st = crate::settings::load(&dir);
+            st.relay_address = address.trim().to_string();
+            st.relay_key = key.trim().to_string();
+            crate::settings::save(&dir, &st);
+            let _ = c.send(Command::SettingsChanged);
+            if let Some(w) = w.upgrade() {
+                w.set_relay_address(st.relay_address.as_str().into());
+                w.set_relay_key(st.relay_key.as_str().into());
+            }
+        });
+        let c = commands.clone();
+        window.on_relay_check(move || {
+            let _ = c.send(Command::RelayCheck);
+        });
         let (w, c) = (window.as_weak(), commands.clone());
         window.on_clip_add(move |kind, text| {
             let dir = net::store::default_dir();
@@ -858,6 +876,9 @@ fn draw_switches(w: &MainWindow, st: &crate::settings::Settings) {
     w.set_can_talk_here(crate::callaudio::available());
     w.set_phone_battery(st.phone_battery);
     w.set_track_screen_time(st.track_screen_time);
+    w.set_relay_on(st.relay_on);
+    w.set_relay_address(st.relay_address.as_str().into());
+    w.set_relay_key(st.relay_key.as_str().into());
     w.set_wayland(std::env::var_os("WAYLAND_DISPLAY").is_some());
     w.set_st_hint(crate::screentime::own_hint().into());
     let filters: Vec<ClipFilter> = st.clip_filters.iter().map(|(k, t)| ClipFilter { kind: *k as i32, keyword: t.as_str().into() }).collect();
@@ -930,6 +951,7 @@ fn draw(w: &MainWindow, s: &AppState) {
     draw_pro(w, s);
     draw_airweb(w, s);
     w.set_connect_error(s.connect_error.as_str().into());
+    w.set_relay_text(s.relay_line().into());
     if w.get_page() == "displays" {
         draw_displays(w, s);
     }
