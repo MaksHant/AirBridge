@@ -19,12 +19,16 @@ namespace AirBridge.Net
     /// relay says "I am online at this id" (Here); its paired devices ask where it is (Find); the two then meet in a
     /// byte pipe of the server, and AirBridge's own end-to-end session runs inside it unchanged.
     ///
-    /// This PC only dials: the phones and the Mac are the ones that hold a pipe open (a WebSocket server), the
-    /// Windows app is a client. Nothing here is used while the switch in Settings is off.
+    /// Both ends of a pipe are WebSockets: the device that announced itself (Here) answers the upgrade - that is
+    /// <see cref="ServeAsync"/> - and the device that dialled asks for it - that is <see cref="DialAsync"/>. Which one
+    /// dials is up to <see cref="RelayAuto"/>: the device with the smaller id is dialled, the other one waits.
+    /// Nothing here is used while the switch in Settings is off.
     /// </summary>
     public static class Relay
     {
         private const int DefaultDataPort = 9443;
+        private const int MaxHeaderBytes = 8192;
+        private const string WsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
         private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
         public static string Address { get => UiSettings.RelayAddress; set => UiSettings.RelayAddress = value; }
@@ -35,7 +39,8 @@ namespace AirBridge.Net
         public static Task<RelayRoom?> FindAsync(string id, CancellationToken ct = default) =>
             RoomAsync("/v1/find", new() { ["id"] = id }, ct);
 
-        /// <summary>"I am online at this id" - not used by this PC, kept for completeness.</summary>
+        /// <summary>"I am online at this id": the host token of this PC's own pipe. Announcing again replaces the pipe
+        /// this PC held before, so a restarted app is never locked out by its own old session.</summary>
         public static Task<RelayRoom?> HereAsync(string id, CancellationToken ct = default) =>
             RoomAsync("/v1/here", new() { ["id"] = id }, ct);
 
@@ -125,25 +130,114 @@ namespace AirBridge.Net
                 return null;
             }
         }
+
+        /// <summary>
+        /// The other end of <see cref="DialAsync"/>: this PC holds the pipe of the id it announced (<see cref="HereAsync"/>)
+        /// and answers the device that dials it. Same `ABR1 &lt;token&gt;` line, then a WebSocket server session, so the
+        /// handshake and the session above it are the ones of a local connection: the device is paired, its stored key is
+        /// what authenticates it, and no digits are compared.
+        ///
+        /// The relay parks this connection until the other device turns up, so there is no timeout on waiting for its
+        /// upgrade: <paramref name="ct"/> ends it (the switch went off, the app is closing). Returns null when the pipe
+        /// could not be opened at all - the caller announces again.
+        /// </summary>
+        public static async Task<WebSocket?> ServeAsync(RelayRoom room, CancellationToken ct)
+        {
+            var tcp = new TcpClient();
+            try
+            {
+                using (var connect = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    connect.CancelAfter(TimeSpan.FromSeconds(10));
+                    await tcp.ConnectAsync(room.DataHost, room.DataPort, connect.Token).ConfigureAwait(false);
+                    tcp.NoDelay = true;
+                    var s = tcp.GetStream();
+                    await s.WriteAsync(Encoding.UTF8.GetBytes("ABR1 " + room.Token + "\n"), connect.Token).ConfigureAwait(false);
+                    await s.FlushAsync(connect.Token).ConfigureAwait(false);
+                }
+
+                var stream = tcp.GetStream();
+                string? head = await ReadHeadAsync(stream, ct).ConfigureAwait(false);
+                if (head == null) { tcp.Dispose(); return null; }
+
+                // Whichever device dialled this id speaks first: the WebSocket upgrade, answered the way Server does.
+                string? key = null;
+                foreach (var line in head.Split("\r\n"))
+                {
+                    int c = line.IndexOf(':');
+                    if (c > 0 && line[..c].Trim().Equals("Sec-WebSocket-Key", StringComparison.OrdinalIgnoreCase))
+                        key = line[(c + 1)..].Trim();
+                }
+                if (string.IsNullOrEmpty(key)) { tcp.Dispose(); return null; }
+
+                string accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + WsGuid)));
+                string response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                                  $"Sec-WebSocket-Accept: {accept}\r\n\r\n";
+                byte[] resp = Encoding.ASCII.GetBytes(response);
+                await stream.WriteAsync(resp, ct).ConfigureAwait(false);
+                await stream.FlushAsync(ct).ConfigureAwait(false);
+
+                return WebSocket.CreateFromStream(stream, new WebSocketCreationOptions
+                {
+                    IsServer = true,
+                    KeepAliveInterval = TimeSpan.FromSeconds(30),
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"relay host pipe to {room.DataHost}:{room.DataPort} failed: {ex.Message}");
+                tcp.Dispose();
+                return null;
+            }
+        }
+
+        /// <summary>Reads the HTTP request head byte by byte (the other side sends nothing else before our 101).</summary>
+        private static async Task<string?> ReadHeadAsync(Stream s, CancellationToken ct)
+        {
+            var buf = new byte[MaxHeaderBytes];
+            int n = 0;
+            while (n < buf.Length)
+            {
+                int r = await s.ReadAsync(buf.AsMemory(n, 1), ct).ConfigureAwait(false);
+                if (r == 0) return null;
+                n++;
+                if (n >= 4 && buf[n - 4] == '\r' && buf[n - 3] == '\n' && buf[n - 2] == '\r' && buf[n - 1] == '\n')
+                    return Encoding.ASCII.GetString(buf, 0, n - 4);
+            }
+            return null;
+        }
     }
 
     /// <summary>
-    /// "Through my server": every 20 seconds, for each paired device that is not connected and not on this network,
-    /// ask the relay where it is and dial into its pipe. Nothing runs while the switch is off.
+    /// "Through my server": while the switch is on, this PC says it is online at its own id (<see cref="Relay.HereAsync"/>)
+    /// and holds that pipe for the devices that dial it, and every 20 seconds it dials the paired devices it is the one to
+    /// dial: the device with the smaller id is dialled, so the two never dial each other at once (the same rule the Mac and
+    /// the Linux app follow). Devices that announce themselves on this network right now are left to the local network.
+    /// Nothing runs while the switch is off.
     /// </summary>
     public static class RelayAuto
     {
         private static Timer? _timer;
         private static int _busy;
+        private static CancellationTokenSource? _hostCts;
+        private static Task? _hostTask;
 
         /// <summary>Called at startup (see <see cref="RelayBoot"/>) and whenever the switch or its server changes.</summary>
         public static void Restart()
         {
             _timer?.Dispose();
             _timer = null;
+            StopHost();
             if (!Relay.On) return;
             // A short delay first: at startup the network half is created a moment after the settings are read.
             _timer = new Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(20));
+        }
+
+        private static void StopHost()
+        {
+            try { _hostCts?.Cancel(); } catch { }
+            _hostCts = null;
+            _hostTask = null;
         }
 
         private static async Task TickAsync()
@@ -154,10 +248,14 @@ namespace AirBridge.Net
             if (Interlocked.Exchange(ref _busy, 1) == 1) return;
             try
             {
+                await EnsureHostAsync(svc).ConfigureAwait(false);
+
                 foreach (var p in svc.Store.All())
                 {
                     if (p.PausedBy != null) continue;                    // the user disconnected it: wait for Connect
                     if (svc.HasReadySession(p.Id)) continue;
+                    // Only the device with the smaller id is dialled: the other one dials us through the pipe held above.
+                    if (string.CompareOrdinal(p.Id, svc.Identity.Id) >= 0) continue;
                     // Announces itself on this network right now: the local network is the road, not the server.
                     if (svc.Discovery.Find(p.Id) != null) continue;
                     var room = await Relay.FindAsync(p.Id).ConfigureAwait(false);
@@ -172,6 +270,34 @@ namespace AirBridge.Net
             }
             catch (Exception ex) { Log.Warn($"relay tick: {ex.Message}"); }
             finally { Interlocked.Exchange(ref _busy, 0); }
+        }
+
+        /// <summary>
+        /// This PC's own pipe on the relay, held while the switch is on: "I am online at this id", then whoever dials that
+        /// id arrives on it (its stored key authenticates the session: the relay only carries the bytes). A pipe that died -
+        /// the relay restarted, the network changed - is no pipe at all: the next tick announces again.
+        /// </summary>
+        private static async Task EnsureHostAsync(PeerService svc)
+        {
+            if (_hostTask != null && !_hostTask.IsCompleted) return;
+            StopHost();
+            var room = await Relay.HereAsync(svc.Identity.Id).ConfigureAwait(false);
+            if (room == null) return;
+            var cts = new CancellationTokenSource();
+            _hostCts = cts;
+            _hostTask = Task.Run(async () =>
+            {
+                try
+                {
+                    var ws = await Relay.ServeAsync(room, cts.Token).ConfigureAwait(false);
+                    if (ws == null) return;
+                    if (!svc.TryReservePendingSlot()) { ws.Dispose(); return; }
+                    // One pipe carries one session; when it ends, the next tick announces a new one.
+                    svc.RunInbound(ws, room.DataHost, room.DataPort, ws);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { Log.Warn($"relay host pipe: {ex.Message}"); }
+            }, cts.Token);
         }
     }
 
