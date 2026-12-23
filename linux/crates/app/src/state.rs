@@ -1,7 +1,7 @@
 //! What the window shows, as plain data: the service's notices go in, the UI draws what comes out. Pure, so the
 //! window's behaviour is tested without a display.
 
-use crate::service::Notice;
+use crate::service::{Notice, RelayNow, RelayTest};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
@@ -54,6 +54,10 @@ pub struct AppState {
     pub transfers: Vec<crate::xfer::Transfer>,
     /// When each finished transfer finished (Settings › Tidy up hides it 5 s later).
     pub finished: std::collections::HashMap<String, std::time::Instant>,
+    /// My server (issue #34): what the relay is doing for this computer now.
+    pub relay_now: RelayNow,
+    /// My server: what the last "Test" said, until the relay says something newer.
+    pub relay_test: Option<RelayTest>,
 }
 
 impl AppState {
@@ -113,6 +117,12 @@ impl AppState {
                     d.battery = *level;
                 }
             }
+            // What the relay itself says outranks a test done a while ago.
+            Notice::Relay(now) => {
+                self.relay_now = now.clone();
+                self.relay_test = None;
+            }
+            Notice::RelayTest(said) => self.relay_test = Some(said.clone()),
             Notice::Transfer(t) => {
                 if t.state == crate::xfer::State::Done {
                     self.finished.entry(t.key.clone()).or_insert_with(std::time::Instant::now);
@@ -146,6 +156,24 @@ impl AppState {
             0 => tr!("No device connected").into(),
             1 => tr!("1 device connected"),
             n => tr!("{0} devices connected", n),
+        }
+    }
+
+    /// Settings › My server: what the test said, else what the relay is doing for this computer now.
+    pub fn relay_line(&self) -> String {
+        if let Some(said) = &self.relay_test {
+            return match said {
+                RelayTest::Testing => tr!("Testing…").into(),
+                RelayTest::Ok => tr!("The server answers").into(),
+                RelayTest::BadKey => tr!("The key was refused").into(),
+                RelayTest::Failed(why) => tr!("No answer from the server: {0}", why),
+            };
+        }
+        match &self.relay_now {
+            RelayNow::Off => String::new(),
+            RelayNow::Connecting => tr!("Announcing on the server…").into(),
+            RelayNow::Waiting => tr!("On the server, waiting for your devices").into(),
+            RelayNow::Failed(why) => tr!("The server did not answer: {0}", why),
         }
     }
 }
@@ -225,5 +253,17 @@ mod tests {
         assert_eq!(s.status(), "Controlled by Mac");
         s.apply(&Notice::Controlled { by: None });
         assert_eq!(s.status(), "Ready to pair");
+    }
+
+    #[test]
+    fn my_server_says_what_happened() {
+        let mut s = AppState::default();
+        assert_eq!(s.relay_line(), "", "nothing while the switch is off");
+        s.apply(&Notice::Relay(RelayNow::Waiting));
+        assert_eq!(s.relay_line(), "On the server, waiting for your devices");
+        s.apply(&Notice::RelayTest(RelayTest::BadKey));
+        assert_eq!(s.relay_line(), "The key was refused", "a test outranks it");
+        s.apply(&Notice::Relay(RelayNow::Failed("connection refused".into())));
+        assert_eq!(s.relay_line(), "The server did not answer: connection refused", "and the relay outranks the test");
     }
 }
