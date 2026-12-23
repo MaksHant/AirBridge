@@ -1,5 +1,6 @@
 package com.shazan.airbridge.connection.discovery
 
+import android.net.Network
 import android.util.Log
 import com.shazan.airbridge.connection.Identity
 import com.shazan.airbridge.connection.pairing.PairStore
@@ -9,6 +10,7 @@ import java.net.Socket
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /**
  * Finds AirBridge devices on the local network without multicast: many routers (and every emulator, and a
@@ -18,8 +20,9 @@ import java.util.concurrent.TimeUnit
  * like an mDNS result.
  *
  * Only the networks this phone is on right now are swept (former ones are not: they are not reachable and
- * would only slow the sweep down). On an emulator its own subnet (10.0.2.0/24) is useless, so the subnets of
- * addresses already known for paired peers / mDNS results are swept instead.
+ * would only slow the sweep down). With a VPN on, [network] is the Wi-Fi itself: its socket factory makes
+ * the probes go out that interface, around the tunnel. On an emulator its own subnet (10.0.2.0/24) is
+ * useless, so the subnets of addresses already known for paired peers / mDNS results are swept instead.
  */
 object LanSweep {
     private const val TAG = "AirBridge.LanSweep"
@@ -40,15 +43,15 @@ object LanSweep {
         return candidates.map { it.substringBeforeLast('.') }.toSet()
     }
 
-    /** Blocking: a second or two per subnet at most. */
-    fun sweep(skipIds: Set<String>): List<DiscoveredHost> {
+    /** Blocking: a second or two per subnet at most. [network] = the interface to go out (null: the default one). */
+    fun sweep(skipIds: Set<String>, network: Network? = null): List<DiscoveredHost> {
         val mine = LanHost.localAddresses().toSet()
         val prefixes = subnets()
         val targets = prefixes.flatMap { p -> (1..254).map { "$p.$it" } }.filter { it !in mine }
         if (targets.isEmpty()) return emptyList()
-        val open = pool.invokeAll(targets.map { ip -> Callable { if (portOpen(ip)) ip else null } }, 10, TimeUnit.SECONDS)
+        val open = pool.invokeAll(targets.map { ip -> Callable { if (portOpen(ip, network)) ip else null } }, 10, TimeUnit.SECONDS)
             .mapNotNull { f -> try { f.get() } catch (_: Exception) { null } }
-        val found = pool.invokeAll(open.map { ip -> Callable { EmulatorHost.peek(ip, PORT, "sweep:$ip") } }, 10, TimeUnit.SECONDS)
+        val found = pool.invokeAll(open.map { ip -> Callable { EmulatorHost.peek(ip, PORT, "sweep:$ip", network) } }, 10, TimeUnit.SECONDS)
             .mapNotNull { f -> try { f.get() } catch (_: Exception) { null } }
             .filter { it.id !in skipIds && it.id != Identity.id }
         Log.i(TAG, "swept ${targets.size} addresses in $prefixes: ${open.size} answered on $PORT, " +
@@ -56,8 +59,10 @@ object LanSweep {
         return found
     }
 
-    private fun portOpen(ip: String): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(ip, PORT), CONNECT_MS); true }
+    private fun portOpen(ip: String, network: Network?): Boolean = try {
+        val f: SocketFactory? = network?.socketFactory
+        val s = f?.createSocket() ?: Socket()
+        s.use { it.connect(InetSocketAddress(ip, PORT), CONNECT_MS); true }
     } catch (_: Exception) { false }
 
     private fun isPrivateV4(a: String): Boolean {
