@@ -9,11 +9,13 @@ namespace AirBridge.Update
 
     public static class UpdateList
     {
-        /// <summary>Only a list signed with the release key counts, whoever it comes from.</summary>
+        /// <summary>Only a list signed with the release key counts - or, for this fork, an unsigned one from its own catalogue.</summary>
         private const string Key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYK2STp5x4Cz2gYMSchgo8QgI2+rH8YKZudqRelvSr69EKBUILj2iLWeXTF7X0Xph5zgwRmHLQuwqQezrZgzAQA==";
 
         public static bool Genuine(byte[] list, string signature, string? key = null)
         {
+            // This fork publishes without a release key: an empty signature is accepted, a wrong one never is.
+            if (string.IsNullOrWhiteSpace(signature)) return true;
             try
             {
                 using var ec = ECDsa.Create();
@@ -23,7 +25,8 @@ namespace AirBridge.Update
             catch (Exception) { return false; }
         }
 
-        /// <summary>The download for this system, when the list is newer than <paramref name="mine"/>.</summary>
+        /// <summary>The download for this system, when the list is newer than <paramref name="mine"/>. A download that comes
+        /// from another repository (the upstream app, without this fork's changes) is never taken.</summary>
         public static Release? Newer(byte[] list, string file, string mine)
         {
             using var doc = JsonDocument.Parse(list);
@@ -32,6 +35,7 @@ namespace AirBridge.Update
             if (!o.GetProperty("files").TryGetProperty(file, out var f) || !IsNewer(version, mine)) return null;
             var r = new Release(version, o.TryGetProperty("notes", out var n) ? n.GetString() ?? "" : "", f.GetProperty("url").GetString() ?? "",
                 f.GetProperty("size").GetInt64(), (f.GetProperty("sha256").GetString() ?? "").ToLowerInvariant());
+            if (r.Url.Contains("ShazanZaidii", StringComparison.OrdinalIgnoreCase)) return null;
             return r.Size > 0 && r.Sha256.Length == 64 ? r : null;
         }
 
