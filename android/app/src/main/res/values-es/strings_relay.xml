@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">Mi servidor</string>
+    <string name="relay_switch">Conectar a través de mi servidor</string>
+    <string name="relay_switch_sub">Cuando los dispositivos no están en la misma Wi-Fi</string>
+    <string name="relay_address">Dirección del servidor</string>
+    <string name="relay_key">Clave del servidor</string>
+    <string name="relay_server_not_set">Sin configurar</string>
+    <string name="relay_set_up">Configurar</string>
+    <string name="relay_edit">Cambiar</string>
+    <string name="relay_dialog_title">Mi servidor</string>
+    <string name="relay_check">Probar</string>
+    <string name="relay_checking">Probando…</string>
+    <string name="relay_check_ok">El servidor responde</string>
+    <string name="relay_check_bad_key">La clave fue rechazada</string>
+    <string name="relay_check_failed">El servidor no responde: %1$s</string>
+    <string name="relay_state_connecting">Anunciándome en el servidor…</string>
+    <string name="relay_state_waiting">En el servidor, esperando tus dispositivos</string>
+    <string name="relay_state_error">El servidor no respondió: %1$s</string>
+    <string name="pair_relay_failed">No se pudo alcanzar ese dispositivo a través del servidor (%1$s). Allí debe estar activado «Mi servidor» y ambos usan el mismo servidor y clave.</string>
+    <string name="more_ways">Otras formas</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">a través del servidor</string>
+    <string name="chan_nearby">Cerca</string>
+    <string name="send_to_airbridge">A AirBridge</string>
+</resources>
