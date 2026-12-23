@@ -24,13 +24,15 @@ enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
  *
  * While the switch is on, this phone tells the relay it is online at its own id ([Relay.here]) so its
  * paired devices can reach it, and it looks for the paired devices it is the one to dial ([Relay.find]).
- * Only the device with the smaller id dials, so two devices never dial each other at once.
  *
- * The relay is the second road, never the first: before a device is dialled through the server the
- * addresses of this network are looked at once - an office Wi-Fi and a phone's own hotspot drop the mDNS
- * announcements, while a direct connection works there. A device that answers is dialled on the LAN and
- * no relay session is opened for it; one connected through the relay is taken over by Wi-Fi as soon as
- * it answers. Nothing here runs while the switch is off, or while the service is not running.
+ * The relay is the second road, never the first:
+ *  - the addresses of this network are swept for every paired device that is not connected, whatever the ids
+ *    are (a local dial is harmless: two sessions never fight, the newer one replaces the older one). An office
+ *    Wi-Fi and a phone's own hotspot drop the mDNS announcements, while a direct connection works there;
+ *  - only a device that is not on this network goes through the server, and only from the side with the
+ *    smaller id, so two devices never dial each other through the relay at once;
+ *  - a device reached through the relay is taken over by Wi-Fi as soon as it answers.
+ * Nothing here runs while the switch is off, or while the service is not running.
  */
 object RelayAuto {
     private const val TAG = "AirBridge.RelayAuto"
@@ -110,26 +112,27 @@ object RelayAuto {
             }
         }
 
-        // 2. Only the device with the smaller id dials, so two devices never dial each other at once.
-        val toDial = PairStore.all().filter { p ->
-            p.id < Identity.id &&
-                p.disconnectedBy == null && // the user disconnected it on purpose: wait for Connect
+        // 2. Whatever the ids are: look at this network's addresses for every paired device that is not connected.
+        //    A local dial is harmless (the newer session replaces the older), and a network that drops the mDNS
+        //    announcements - an office Wi-Fi, the phone's own hotspot - is found this way. Only what is not here
+        //    goes to the server, and only from the side with the smaller id.
+        val waiting = PairStore.all().filter { p ->
+            p.disconnectedBy == null && // the user disconnected it on purpose: wait for Connect
                 ConnectionHub.readySession(p.id) == null &&
                 Discovery.lookup(p.id) == null // announces itself on this Wi-Fi right now: the LAN is the road
         }
-        if (toDial.isNotEmpty()) {
-            if (LanHost.localAddresses().isNotEmpty() && !sweepInFlight) {
-                // They may well be on this very network where the announcements never arrive (an office Wi-Fi,
-                // the phone's own hotspot). Look at its addresses once; only what is not here goes to the server.
+        if (waiting.isNotEmpty() && !sweepInFlight) {
+            val mine = waiting.filter { it.id < Identity.id }
+            if (LanHost.localAddresses().isNotEmpty()) {
                 sweepInFlight = true
                 Thread({
                     try { Discovery.sweepNow() } catch (e: Exception) { Log.d(TAG, "sweep: ${e.message}") }
                     sweepInFlight = false
-                    val still = toDial.filter { Discovery.lookup(it.id) == null }
+                    val still = mine.filter { Discovery.lookup(it.id) == null }
                     if (still.isNotEmpty()) still.forEach { p -> dialThroughRelay(ctx, p.id) }
                 }, "airbridge-relay-sweep").apply { isDaemon = true }.start()
-            } else if (!sweepInFlight) {
-                toDial.forEach { p -> dialThroughRelay(ctx, p.id) }
+            } else {
+                mine.forEach { p -> dialThroughRelay(ctx, p.id) }
             }
         }
 
