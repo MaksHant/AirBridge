@@ -5,12 +5,12 @@ import android.util.Log
 import com.shazan.airbridge.connection.Identity
 import com.shazan.airbridge.connection.pairing.PairStore
 import com.shazan.airbridge.connection.transport.LanHost
+import com.shazan.airbridge.connection.transport.SoftSocketFactory
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import javax.net.SocketFactory
 
 /**
  * Finds AirBridge devices on the local network without multicast: many routers (and every emulator, and a
@@ -21,8 +21,8 @@ import javax.net.SocketFactory
  *
  * Only the networks this phone is on right now are swept (former ones are not: they are not reachable and
  * would only slow the sweep down). With a VPN on, [network] is the Wi-Fi itself: its socket factory makes
- * the probes go out that interface, around the tunnel. On an emulator its own subnet (10.0.2.0/24) is
- * useless, so the subnets of addresses already known for paired peers / mDNS results are swept instead.
+ * the probes go out that interface, around the tunnel (and when the system refuses that binding, they just
+ * go the usual way).
  */
 object LanSweep {
     private const val TAG = "AirBridge.LanSweep"
@@ -60,8 +60,7 @@ object LanSweep {
     }
 
     private fun portOpen(ip: String, network: Network?): Boolean = try {
-        val f: SocketFactory? = network?.socketFactory
-        val s = f?.createSocket() ?: Socket()
+        val s = if (network != null) SoftSocketFactory(network.socketFactory).createSocket() else Socket()
         s.use { it.connect(InetSocketAddress(ip, PORT), CONNECT_MS); true }
     } catch (_: Exception) { false }
 
