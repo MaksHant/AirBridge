@@ -1,8 +1,6 @@
 package com.shazan.airbridge.connection.transport
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -34,8 +32,9 @@ enum class RelayState { OFF, CONNECTING, WAITING, ERROR }
  *  - only a device that is not on this network goes through the server, and only from the side with the
  *    smaller id, so two devices never dial each other through the relay at once;
  *  - a device reached through the relay is taken over by Wi-Fi as soon as it answers.
- * With a VPN on the phone the local network is not looked at at all (a tunnel blackholes it, and 254 dead
- * addresses in a row only burn battery): the server is used straight away.
+ * With a VPN on the phone the local network is still used: the sweep and the LAN dial are bound to the Wi-Fi
+ * network itself ([LanNet.wifi]), so they go around the tunnel; the server is only for a device that is not
+ * on this network at all.
  * Nothing here runs while the switch is off, or while the service is not running.
  */
 object RelayAuto {
@@ -104,17 +103,12 @@ object RelayAuto {
         }
     }
 
-    /** A VPN tunnel takes every packet: the local network is not reachable through it, so it is not looked at. */
-    private fun vpnOn(ctx: Context): Boolean = try {
-        val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-    } catch (_: Exception) { false }
-
     private fun tick(ctx: Context): Boolean {
         if (!isOn(ctx)) { _state.value = RelayState.OFF; return false }
         if (!ConnectionHub.running) return false
-        val vpn = vpnOn(ctx)
+        // A Wi-Fi (or hotspot / Ethernet) network of its own: the local way is possible, VPN or not - the sweep
+        // and the LAN dial are bound to it. On mobile data there is nothing local to look at.
+        val wifi = LanNet.wifi(ctx)
 
         // 1. "I am online at this id": the device that dials us finds us by it.
         if (!hosting) {
@@ -128,7 +122,6 @@ object RelayAuto {
         //    A local dial is harmless (the newer session replaces the older), and a network that drops the mDNS
         //    announcements - an office Wi-Fi, the phone's own hotspot - is found this way. Only what is not here
         //    goes to the server, and only from the side with the smaller id.
-        //    With a VPN on there is nothing to look at: the tunnel swallows it, and the server is used at once.
         val waiting = PairStore.all().filter { p ->
             p.disconnectedBy == null && // the user disconnected it on purpose: wait for Connect
                 ConnectionHub.readySession(p.id) == null &&
@@ -136,7 +129,7 @@ object RelayAuto {
         }
         if (waiting.isNotEmpty() && !sweepInFlight) {
             val mine = waiting.filter { it.id < Identity.id }
-            if (!vpn && LanHost.localAddresses().isNotEmpty()) {
+            if (wifi != null) {
                 sweepInFlight = true
                 Thread({
                     try { Discovery.sweepNow() } catch (e: Exception) { Log.d(TAG, "sweep: ${e.message}") }
@@ -152,7 +145,7 @@ object RelayAuto {
         // 3. A device we reach through the server may still turn up on this network later (it moved): sweep the
         // addresses of this network while a relay session is up; when it answers, Wi-Fi takes the session over.
         val relayed = PairStore.all().any { ConnectionHub.readySession(it.id)?.link?.kind == LanHost.KIND_RELAY }
-        syncSweep(relayed && !vpn && LanHost.localAddresses().isNotEmpty())
+        syncSweep(relayed && wifi != null)
         return true
     }
 
