@@ -3,7 +3,9 @@
 //! back through [`Sessions`].
 //!
 //! It also dials: a computer on a local network ([`dial`]) and, since issue #34, through a self-hosted relay
-//! ([`dial_relay`]) - the same handshake and session either way, only the socket under it differs.
+//! ([`dial_relay`]) - the same handshake and session either way, only the socket under it differs. Through the relay
+//! this computer can also be the one that answers ([`serve_relay`]): it holds a pipe there and whoever dials its id
+//! arrives on it.
 
 use crate::relay::RelayRoom;
 use crate::store::{Peer, Store};
@@ -240,6 +242,21 @@ pub async fn dial_relay(room: RelayRoom, cfg: HostConfig, events: mpsc::Unbounde
     tcp.flush().await?;
     let (ws, _) = tokio_tungstenite::client_async(format!("ws://{}:{}{WS_PATH}", room.data_host, room.data_port), tcp).await?;
     client_session(ws, None, cfg, events, sessions).await
+}
+
+/// The other end of [`dial_relay`]: this computer holds the pipe of the room it announced (`here`) and answers
+/// whoever dials that id. Same `ABR1 <token>` line, then a WebSocket server session, so the handshake and the session
+/// above it are the ones of a local network - the peer is paired, its stored key is what authenticates it, and no
+/// digits are compared. Returns when the pipe ends (the relay restarted, the network changed): announce again.
+pub async fn serve_relay(room: RelayRoom, cfg: HostConfig, events: mpsc::UnboundedSender<Event>, sessions: Sessions) -> Result<(), BoxError> {
+    let mut tcp = timeout(Duration::from_secs(10), TcpStream::connect((room.data_host.as_str(), room.data_port))).await.map_err(|_| "no answer")??;
+    let _ = tcp.set_nodelay(true);
+    tcp.write_all(format!("ABR1 {}\n", room.token).as_bytes()).await?;
+    tcp.flush().await?;
+    let mut ws = accept(tcp).await?;
+    let conn = CONN.fetch_add(1, Ordering::Relaxed);
+    let Some((ready, peer)) = handshake(conn, &mut ws, &cfg, &events, &sessions).await? else { return Ok(()) };
+    run(ws, ready, peer, cfg, events, sessions).await
 }
 
 /// The client half of the handshake and the session, on a WebSocket that is already open. `local_addr` is the
