@@ -1,5 +1,6 @@
 package com.shazan.airbridge.connection.discovery
 
+import android.net.Network
 import android.os.Build
 import android.util.Log
 import com.shazan.airbridge.connection.Identity
@@ -42,6 +43,14 @@ object EmulatorHost {
             .build()
     }
 
+    /** A client that goes out [network] (the Wi-Fi itself, around a VPN tunnel), or the default one. */
+    private fun clientFor(network: Network?): OkHttpClient = if (network == null) client else
+        OkHttpClient.Builder()
+            .socketFactory(network.socketFactory)
+            .connectTimeout(800, TimeUnit.MILLISECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .build()
+
     /** Every AirBridge host answering on the emulator's host computer (ports of §2.2). Blocking. */
     fun scan(): List<DiscoveredHost> = (47632..47641).mapNotNull { peek(HOST, it, "emulator-host:$it") }
 
@@ -49,12 +58,12 @@ object EmulatorHost {
      * Opens `/v2` at [host]:[port], sends our `hello`, reads the other side's `hello`, closes: who is
      * there (no pairing, nothing stored). Blocking, at most ~3 s. Also used by [LanSweep].
      */
-    fun peek(host: String, port: Int, serviceName: String): DiscoveredHost? {
+    fun peek(host: String, port: Int, serviceName: String, network: Network? = null): DiscoveredHost? {
         val done = CountDownLatch(1)
         var found: DiscoveredHost? = null
         val eph = Crypto.ephemeral()
         val req = try { Request.Builder().url("http://$host:$port${Protocol.WS_PATH}").build() } catch (_: Exception) { return null }
-        val ws = client.newWebSocket(req, object : WebSocketListener() {
+        val ws = clientFor(network).newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val (w, h) = Identity.screenSize()
                 webSocket.send(Protocol.hello(Identity.id, Identity.name, Protocol.randomBytes(16), eph.publicRaw, w, h, null).toString())
