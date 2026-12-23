@@ -64,12 +64,13 @@ object WsClient {
     /**
      * A client for the local network: bound to the Wi-Fi (or hotspot) network itself when there is one, so a VPN
      * tunnel on the phone does not swallow the dial - the tunnel is Android's default network, and a socket that
-     * does not say which network it belongs to goes into it.
+     * does not say which network it belongs to goes into it. The binding is best effort ([SoftSocketFactory]):
+     * where the system refuses it (VPN lockdown → EPERM), the dial simply goes the usual way.
      */
     private fun lanClient(): OkHttpClient {
         val n = LanNet.wifi(ConnectionHub.app) ?: return http
         return http.newBuilder()
-            .socketFactory(NoDelaySocketFactory(n.socketFactory))
+            .socketFactory(NoDelaySocketFactory(SoftSocketFactory(n.socketFactory)))
             .proxy(Proxy.NO_PROXY)
             .build()
     }
@@ -224,7 +225,7 @@ object WsClient {
             d.link?.close(Outcome.Ended("link redial"), null)
             d.link = null
             val client = http.newBuilder()
-                .socketFactory(NoDelaySocketFactory(network.socketFactory))
+                .socketFactory(NoDelaySocketFactory(SoftSocketFactory(network.socketFactory)))
                 .proxy(Proxy.NO_PROXY) // a Wi-Fi proxy must not capture link traffic
                 .connectTimeout(LinkPolicy.DIAL_CONNECT_MS, TimeUnit.MILLISECONDS)
                 .build()
