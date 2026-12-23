@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
@@ -138,7 +139,7 @@ namespace AirBridge.Net
         /// what authenticates it, and no digits are compared.
         ///
         /// The relay parks this connection until the other device turns up, so there is no timeout on waiting for its
-        /// upgrade: <paramref name="ct"/> ends it (the switch went off, the app is closing). Returns null when the pipe
+        /// upgrade: <paramref name="ct"/> ends the wait (the switch went off, the app is closing). Null when the pipe
         /// could not be opened at all - the caller announces again.
         /// </summary>
         public static async Task<WebSocket?> ServeAsync(RelayRoom room, CancellationToken ct)
@@ -210,10 +211,10 @@ namespace AirBridge.Net
 
     /// <summary>
     /// "Through my server": while the switch is on, this PC says it is online at its own id (<see cref="Relay.HereAsync"/>)
-    /// and holds that pipe for the devices that dial it, and every 20 seconds it dials the paired devices it is the one to
-    /// dial: the device with the smaller id is dialled, so the two never dial each other at once (the same rule the Mac and
-    /// the Linux app follow). Devices that announce themselves on this network right now are left to the local network.
-    /// Nothing runs while the switch is off.
+    /// and holds that pipe for the device that dials it, and every 20 seconds it dials the paired devices it is the one to
+    /// dial: only the device with the smaller id is dialled, so the two never dial each other at once (the same rule the
+    /// Mac and the Linux app follow). Devices that announce themselves on this network right now are left to the local
+    /// network. Nothing runs while the switch is off.
     /// </summary>
     public static class RelayAuto
     {
@@ -274,8 +275,9 @@ namespace AirBridge.Net
 
         /// <summary>
         /// This PC's own pipe on the relay, held while the switch is on: "I am online at this id", then whoever dials that
-        /// id arrives on it (its stored key authenticates the session: the relay only carries the bytes). A pipe that died -
-        /// the relay restarted, the network changed - is no pipe at all: the next tick announces again.
+        /// id arrives on it (its stored key authenticates the session: the relay only carries the bytes). The task stays
+        /// alive for as long as that pipe does, so the room is never announced a second time under a running session; a
+        /// pipe that died - the relay restarted, the network changed - is no pipe at all, and the next tick announces again.
         /// </summary>
         private static async Task EnsureHostAsync(PeerService svc)
         {
@@ -292,8 +294,10 @@ namespace AirBridge.Net
                     var ws = await Relay.ServeAsync(room, cts.Token).ConfigureAwait(false);
                     if (ws == null) return;
                     if (!svc.TryReservePendingSlot()) { ws.Dispose(); return; }
-                    // One pipe carries one session; when it ends, the next tick announces a new one.
                     svc.RunInbound(ws, room.DataHost, room.DataPort, ws);
+                    // One pipe carries one session: wait here until that session is over.
+                    while (ws.State is WebSocketState.Open or WebSocketState.CloseSent or WebSocketState.CloseReceived)
+                        await Task.Delay(1000, cts.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { Log.Warn($"relay host pipe: {ex.Message}"); }
