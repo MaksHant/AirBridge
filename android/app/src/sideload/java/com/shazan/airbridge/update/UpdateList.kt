@@ -14,15 +14,17 @@ internal object UpdateList {
      *  (the download is still checked: size and sha256 here, and Android checks the signature of the APK). */
     private const val KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYK2STp5x4Cz2gYMSchgo8QgI2+rH8YKZudqRelvSr69EKBUILj2iLWeXTF7X0Xph5zgwRmHLQuwqQezrZgzAQA=="
 
-    fun genuine(list: ByteArray, signature: String, key: String = KEY): Boolean = try {
+    fun genuine(list: ByteArray, signature: String, key: String = KEY): Boolean {
         val sig = signature.trim()
         if (sig.isEmpty()) return true // this fork publishes without a release key
-        Signature.getInstance("SHA256withECDSA").run {
-            initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(key))))
-            update(list)
-            verify(Base64.getDecoder().decode(sig))
-        }
-    } catch (_: Exception) { false }
+        return try {
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(key))))
+                update(list)
+                verify(Base64.getDecoder().decode(sig))
+            }
+        } catch (_: Exception) { false }
+    }
 
     /** The download for this system, when the list is newer than [mine]. Never one from the upstream repository:
      *  that build has none of this fork's changes. */
