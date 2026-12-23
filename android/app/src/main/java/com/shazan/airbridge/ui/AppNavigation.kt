@@ -86,6 +86,17 @@ private fun pairFailText(ctx: Context, reason: String, name: String): String = w
     "", "handshake timeout" -> ctx.getString(R.string.pair_fail_unreachable, name)
     else -> ctx.getString(R.string.pair_fail_other, name, reason)
 }
+
+/** Is something listening at [host]:[port] right now? Asked on a worker thread (never on the UI thread). */
+private fun listening(host: String, port: Int, onDone: (Boolean) -> Unit) {
+    Thread {
+        val ok = try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 500); true }
+        } catch (_: Exception) { false }
+        ConnectionHub.main.post { onDone(ok) }
+    }.apply { isDaemon = true }.start()
+}
+
 @Composable
 internal fun AirBridgeRoot() {
     val ctx = LocalContext.current
@@ -175,13 +186,10 @@ internal fun AirBridgeRoot() {
     /**
      * Shared by the QR scanner and opened `airbridge://pair` links. Returns true if pairing started.
      *
-     * The code may also carry the computer's own server: `r` = its address, `rk` = its key. Then this
-     * phone needs nothing typed at all - the server is saved and switched on right here, and the pairing
-     * goes through it, which works on mobile data as well as on the same Wi-Fi. Without `r` an ordinary
-     * local pairing is dialled from the address in the code.
-     *
-     * The address on the computer's own network (`addr`, `port`) is kept either way: a network that drops
-     * the mDNS announcements still carries a direct connection, and then Wi-Fi takes over from the server.
+     * The code carries the computer's address on its own network (`addr`, `port`) and, when the user set one up,
+     * its server (`r`) and key (`rk`). The local address is tried first - half a second - and only a computer that
+     * does not answer there is paired through the server; a computer that is on one Wi-Fi (or on the phone's own
+     * hotspot) is therefore paired over the local network, and the server is only the fallback.
      */
     fun handlePairLink(raw: String): Boolean {
         val link = PairLink.parse(raw)
@@ -201,7 +209,8 @@ internal fun AirBridgeRoot() {
         }
         pairError = null
         screen = Screen.ADD
-        if (RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()) {
+
+        fun viaRelay() {
             AirBridgeService.start(ctx)
             Relay.pairThroughRelay(ctx, link.id, link.secret, link.name, link.plat) { err ->
                 val local = Discovery.lookup(link.id) ?: lan
@@ -212,12 +221,21 @@ internal fun AirBridgeRoot() {
                     AirBridgeService.stopIfIdle(ctx)
                 }
             }
+        }
+
+        val local = Discovery.lookup(link.id) ?: lan
+        val onRelay = RelayAuto.isOn(ctx) && Relay.address(ctx).isNotBlank()
+        if (local != null && local.second in 1..65535) {
+            // Nothing here yet: a quick look at that address decides between Wi-Fi and the server.
+            listening(local.first, local.second) { alive ->
+                if (alive || !onRelay) startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
+                else viaRelay()
+            }
             return true
         }
-        val local = Discovery.lookup(link.id) ?: lan
-        if (local == null || local.second !in 1..65535) { toast(ctx, ctx.getString(R.string.not_on_network, link.name)); return false }
-        startPair(link.name, link.plat, local.first, local.second, link.id, PairMode.Qr(link.secret))
-        return true
+        if (onRelay) { viaRelay(); return true }
+        toast(ctx, ctx.getString(R.string.not_on_network, link.name))
+        return false
     }
 
     val openedLink by pendingPairLink
