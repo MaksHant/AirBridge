@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
@@ -44,6 +45,29 @@ namespace AirBridge.Net
         /// this PC held before, so a restarted app is never locked out by its own old session.</summary>
         public static Task<RelayRoom?> HereAsync(string id, CancellationToken ct = default) =>
             RoomAsync("/v1/here", new() { ["id"] = id }, ct);
+
+        /// <summary>
+        /// "Test" in Settings › My server: is the server there, and does it take this key. The server wants the key on
+        /// every call, so a wrong one comes back as 401 and is told apart from no answer. The text is what the panel shows.
+        /// </summary>
+        public static async Task<string> CheckAsync(CancellationToken ct = default)
+        {
+            string raw = Address.Trim().TrimEnd('/');
+            if (raw.Length == 0) return Words.T("No answer from the server: {0}", "no address");
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, raw + "/v1/health");
+                if (Key.Length > 0) req.Headers.TryAddWithoutValidation("X-Relay-Key", Key);
+                using var res = await Http.SendAsync(req, ct).ConfigureAwait(false);
+                if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized) return Words.T("The key was refused");
+                if (res.IsSuccessStatusCode) return Words.T("The server answers");
+                return Words.T("No answer from the server: {0}", (int)res.StatusCode);
+            }
+            catch (Exception ex)
+            {
+                return Words.T("No answer from the server: {0}", ex.Message);
+            }
+        }
 
         private static async Task<RelayRoom?> RoomAsync(string path, Dictionary<string, string> body, CancellationToken ct)
         {
