@@ -1,7 +1,11 @@
 //! The WebSocket host (§2.2): accepts connections on `/v2`, runs the handshake (§3), then the encrypted session
 //! (§3.6) with liveness (§4). One task per connection; the app hears about everything through [`Event`]s and talks
 //! back through [`Sessions`].
+//!
+//! It also dials: a computer on a local network ([`dial`]) and, since issue #34, through a self-hosted relay
+//! ([`dial_relay`]) - the same handshake and session either way, only the socket under it differs.
 
+use crate::relay::RelayRoom;
 use crate::store::{Peer, Store};
 use crypto::channel::{Channel, INNER_BINARY, INNER_TEXT};
 use protocol::consts::{
@@ -16,6 +20,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{interval, timeout, Instant};
@@ -220,7 +225,26 @@ pub async fn dial(addr: &str, port: u16, cfg: HostConfig, events: mpsc::Unbounde
     let tcp = timeout(Duration::from_secs(6), TcpStream::connect((addr, port))).await.map_err(|_| "no answer")??;
     let _ = tcp.set_nodelay(true);
     let host = if addr.contains(':') { format!("[{addr}]") } else { addr.to_string() };
-    let (mut ws, _) = tokio_tungstenite::client_async(format!("ws://{host}:{port}{WS_PATH}"), tcp).await?;
+    let (ws, _) = tokio_tungstenite::client_async(format!("ws://{host}:{port}{WS_PATH}"), tcp).await?;
+    client_session(ws, Some(format!("{addr}:{port}")), cfg, events, sessions).await
+}
+
+/// The same, through the relay (issue #34): the pipe is a plain socket that first says `ABR1 <token>` and then
+/// carries the very same WebSocket client session, so nothing above it changes - the handshake, the 6 digits, the
+/// envelopes. The peer is known, so the key both devices share authenticates the session.
+pub async fn dial_relay(room: RelayRoom, cfg: HostConfig, events: mpsc::UnboundedSender<Event>, sessions: Sessions) -> Result<(), BoxError> {
+    let mut tcp = timeout(Duration::from_secs(10), TcpStream::connect((room.data_host.as_str(), room.data_port))).await.map_err(|_| "no answer")??;
+    let _ = tcp.set_nodelay(true);
+    // The whole of what the relay is told: which room this connection belongs to.
+    tcp.write_all(format!("ABR1 {}\n", room.token).as_bytes()).await?;
+    tcp.flush().await?;
+    let (ws, _) = tokio_tungstenite::client_async(format!("ws://{}:{}{WS_PATH}", room.data_host, room.data_port), tcp).await?;
+    client_session(ws, None, cfg, events, sessions).await
+}
+
+/// The client half of the handshake and the session, on a WebSocket that is already open. `local_addr` is the
+/// address to remember for the next local dial; a session through the relay has none.
+async fn client_session(mut ws: Ws, local_addr: Option<String>, cfg: HostConfig, events: mpsc::UnboundedSender<Event>, sessions: Sessions) -> Result<(), BoxError> {
     let conn = CONN.fetch_add(1, Ordering::Relaxed);
     let me = cfg.me.lock().unwrap().clone();
     let mut client = Client::new(me, None, ClientPairing::Confirm);
@@ -246,7 +270,9 @@ pub async fn dial(addr: &str, port: u16, cfg: HostConfig, events: mpsc::Unbounde
                         (None, Some(old)) => old.clone(),
                         (None, None) => return Err("no key".into()),
                     };
-                    p.addr = Some(format!("{addr}:{port}"));
+                    if let Some(addr) = local_addr.clone() {
+                        p.addr = Some(addr);
+                    }
                     store.save_peer(&r.peer.id, p)?;
                     drop(store);
                     let _ = events.send(Event::Ready { peer: r.peer.clone(), paired_now: r.new_key.is_some() });
