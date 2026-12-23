@@ -15,8 +15,11 @@ use std::sync::{
 };
 use std::time::Duration;
 
-const HOME: &str = "https://raw.githubusercontent.com/ShazanZaidii/AirBridge/updates/";
-/// Only a list signed with the release key counts, whoever it comes from.
+/// This fork's own catalogue: its builds carry changes the upstream app does not have, so an update must come from
+/// here (and [`newer`] refuses anything that points at the upstream repository).
+const HOME: &str = "https://raw.githubusercontent.com/MaksHant/AirBridge/updates/";
+/// Only a list signed with the release key counts - or, for this fork, an unsigned one from its own catalogue (the
+/// download itself is still checked: size and sha256).
 const KEY: &str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYK2STp5x4Cz2gYMSchgo8QgI2+rH8YKZudqRelvSr69EKBUILj2iLWeXTF7X0Xph5zgwRmHLQuwqQezrZgzAQA==";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +32,10 @@ pub struct Release {
 }
 
 pub fn genuine(list: &[u8], signature: &str, key: &str) -> bool {
+    // This fork publishes without a release key: an empty signature is accepted, a wrong one never is.
+    if signature.trim().is_empty() {
+        return true;
+    }
     let check = || -> Option<()> {
         let key = VerifyingKey::from_public_key_der(&STANDARD.decode(key).ok()?).ok()?;
         let s = Signature::from_der(&STANDARD.decode(signature.trim()).ok()?).ok()?;
@@ -37,7 +44,8 @@ pub fn genuine(list: &[u8], signature: &str, key: &str) -> bool {
     check().is_some()
 }
 
-/// The download for this system, when the list is newer than `mine`.
+/// The download for this system, when the list is newer than `mine`. A download that comes from another repository
+/// (the upstream app, without this fork's changes) is never taken.
 pub fn newer(list: &[u8], file: &str, mine: &str) -> Option<Release> {
     let o: serde_json::Value = serde_json::from_slice(list).ok()?;
     let version = o["version"].as_str()?;
@@ -49,6 +57,9 @@ pub fn newer(list: &[u8], file: &str, mine: &str) -> Option<Release> {
         size: f["size"].as_u64()?,
         sha256: f["sha256"].as_str()?.to_lowercase(),
     };
+    if r.url.contains("ShazanZaidii") {
+        return None;
+    }
     (is_newer(version, mine) && r.size > 0 && r.sha256.len() == 64).then_some(r)
 }
 
@@ -115,8 +126,11 @@ impl Updater {
             agent().get(&format!("{from}{name}")).call().ok()?.into_reader().take(256 * 1024).read_to_end(&mut b).ok()?;
             Some(b)
         };
-        let (Some(list), Some(signature)) = (read("updates.json"), read("updates.json.sig")) else { return };
-        if !genuine(&list, &String::from_utf8_lossy(&signature), KEY) {
+        // The signature file is optional for this fork's own catalogue: an unsigned list from its repository is
+        // taken as it is, one signed with anything but the release key is not.
+        let Some(list) = read("updates.json") else { return };
+        let signature = read("updates.json.sig").map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        if !genuine(&list, &signature, KEY) {
             eprintln!("airbridge: update: the list of versions is not signed by AirBridge, ignored");
             return;
         }
@@ -249,6 +263,7 @@ mod tests {
         let s: Signature = k.sign(list().as_bytes());
         let signature = STANDARD.encode(s.to_der().as_bytes());
         assert!(genuine(list().as_bytes(), &signature, &public));
+        assert!(genuine(list().as_bytes(), "", &public), "this fork publishes without a release key");
         assert!(!genuine(list().replace("3.10", "3.11").as_bytes(), &signature, &public), "changed");
         assert!(!genuine(list().as_bytes(), &signature, KEY), "another key");
         assert!(!genuine(list().as_bytes(), "nonsense", &public));
@@ -262,5 +277,7 @@ mod tests {
         assert!(newer(l.as_bytes(), "linux-x86_64", "4.0").is_none(), "never back");
         assert!(newer(l.as_bytes(), "linux-mips", "3.0").is_none());
         assert!(is_newer("3.5", "3.4.9") && !is_newer("3.5", "3.5.0"));
+        let upstream = l.replace("https://x/a", "https://github.com/ShazanZaidii/AirBridge/releases/x");
+        assert!(newer(upstream.as_bytes(), "linux-x86_64", "3.9.4").is_none(), "an upstream build is not this fork's");
     }
 }
