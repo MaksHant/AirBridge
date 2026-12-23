@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Made by tools/i18n/build.py from values-ar and i18n/android/ary.json: change those. -->
 <resources>
-    <string name="relay_section">السيرفر ديالي</string>
-    <string name="relay_switch">اتصل عبر السيرفر ديالي</string>
-    <string name="relay_switch_sub">ملي الأجهزة ما يكونوش فـ نفس الواي فاي</string>
+    <string name="relay_section">سيرفري</string>
+    <string name="relay_switch">الاتصال عبر سيرفري</string>
+    <string name="relay_switch_sub">عندما لا تكون الأجهزة على شبكة Wi-Fi نفسها</string>
     <string name="relay_address">عنوان السيرفر</string>
     <string name="relay_key">مفتاح السيرفر</string>
-    <string name="relay_server_not_set">ما مضبوطش</string>
-    <string name="relay_set_up">ضبط</string>
-    <string name="relay_edit">تبديل</string>
-    <string name="relay_dialog_title">السيرفر ديالي</string>
+    <string name="relay_server_not_set">غير مُهيأ</string>
+    <string name="relay_set_up">إعداد</string>
+    <string name="relay_edit">تغيير</string>
+    <string name="relay_dialog_title">سيرفري</string>
     <string name="relay_check">اختبار</string>
-    <string name="relay_checking">كنجرب…</string>
-    <string name="relay_check_ok">السيرفر كيجاوب</string>
-    <string name="relay_check_bad_key">المفتاح ترفض</string>
-    <string name="relay_check_failed">ما كاين جواب من السيرفر: %1$s</string>
-    <string name="relay_state_connecting">كنعلن راسي فـ السيرفر…</string>
-    <string name="relay_state_waiting">فـ السيرفر، كنتسنى الأجهزة ديالك</string>
-    <string name="relay_state_error">السيرفر ما جاوبش: %1$s</string>
-    <string name="pair_relay_failed">ما قدرناش نوصلو لهاد الجهاز عبر السيرفر (%1$s). خاص «السيرفر ديالي» يكوّن مفعّل عليه، والجهازين يستعملو نفس السيرفر والمفتاح.</string>
+    <string name="relay_checking">جارٍ الاختبار…</string>
+    <string name="relay_check_ok">السيرفر يستجيب</string>
+    <string name="relay_check_bad_key">تم رفض المفتاح</string>
+    <string name="relay_check_failed">لا استجابة من السيرفر: %1$s</string>
+    <string name="relay_state_connecting">أُعلن عن نفسي على السيرفر…</string>
+    <string name="relay_state_waiting">على السيرفر، بانتظار أجهزتك</string>
+    <string name="relay_state_error">لم يُجب السيرفر: %1$s</string>
+    <string name="pair_relay_failed">تعذّر الوصول إلى ذلك الجهاز عبر السيرفر (%1$s). يجب تشغيل «سيرفري» عليه، وأن يستخدم الجهازان السيرفر والمفتاح نفسهما.</string>
     <string name="more_ways">طرق أخرى</string>
     <string name="chan_wifi">Wi-Fi</string>
-    <string name="chan_relay">عبر السيرفر</string>
+    <string name="chan_relay">عبر سيرفري</string>
     <string name="chan_nearby">قريب</string>
-    <string name="send_to_airbridge">لـ AirBridge</string>
+    <string name="send_to_airbridge">إلى AirBridge</string>
 </resources>

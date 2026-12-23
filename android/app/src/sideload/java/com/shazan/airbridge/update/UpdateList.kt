@@ -16,7 +16,8 @@ internal object UpdateList {
 
     fun genuine(list: ByteArray, signature: String, key: String = KEY): Boolean {
         val sig = signature.trim()
-        if (sig.isEmpty()) return true // this fork publishes without a release key
+        if (sig.isEmpty())
+            return true // this fork publishes without a release key
         return try {
             Signature.getInstance("SHA256withECDSA").run {
                 initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(key))))
