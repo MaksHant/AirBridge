@@ -414,3 +414,130 @@ nonisolated final class NWTransport: ByteTransport, @unchecked Sendable {
         cb?(error)
     }
 }
+
+// MARK: - Relay (a self-hosted server, for two devices that are not on one network)
+
+/// One room on a relay. On the iPhone it is always the `guest`: iOS has no WebSocket server role, so the
+/// iPhone dials into the room the other device opened.
+nonisolated struct RelayRoom: Sendable {
+    let name: String
+    let role: String
+    let token: String
+    let dataHost: String
+    let dataPort: UInt16
+}
+
+nonisolated enum RelayError: LocalizedError {
+    case noAddress
+    case badAddress(String)
+    case http(Int, String)
+    case network(String)
+    case badAnswer
+
+    var errorDescription: String? {
+        switch self {
+        case .noAddress: return tr("Set the relay address first")
+        case .badAddress(let a): return tr("That is not a relay address") + ": \(a)"
+        case .http(let code, let body): return tr("The relay answered") + " \(code): \(body)"
+        case .network(let why): return tr("The relay is unreachable") + ": \(why)"
+        case .badAnswer: return tr("The relay sent something unexpected")
+        }
+    }
+}
+
+/// The relay's API: "where is this id" (the paired devices find each other without a room) and the pipe itself.
+nonisolated enum Relay {
+    static let addressKey = "AirBridge.relayAddress"
+    static let keyKey = "AirBridge.relayKey"
+    static let onKey = "AirBridge.relayOn"
+    static let defaultDataPort: UInt16 = 9443
+
+    /// The shared key of the server: without it the relay refuses every call.
+    static var key: String {
+        get { (UserDefaults.standard.string(forKey: keyKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: keyKey) }
+    }
+
+    /// What the user typed in Settings, e.g. https://my-machine.duckdns.org
+    static var address: String {
+        get { (UserDefaults.standard.string(forKey: addressKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: addressKey) }
+    }
+
+    static var on: Bool { UserDefaults.standard.bool(forKey: onKey) }
+
+    /// "I am online at this id": the device that dials us finds us by it (used by the computers and Android phones,
+    /// which can hold the pipe open; the iPhone only asks).
+    static func here(id: String) async throws -> RelayRoom { try await room(path: "/v1/here", body: ["id": id]) }
+
+    /// "Where is this id": the second token of a device that announced itself with [here].
+    static func find(id: String) async throws -> RelayRoom { try await room(path: "/v1/find", body: ["id": id]) }
+
+    private static func room(path: String, body: [String: String]) async throws -> RelayRoom {
+        let raw = address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !raw.isEmpty else { throw RelayError.noAddress }
+        guard let url = URL(string: raw + path), let host = url.host else { throw RelayError.badAddress(raw) }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !key.isEmpty { req.setValue(key, forHTTPHeaderField: "X-Relay-Key") }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        req.timeoutInterval = 15
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: req)
+        } catch {
+            throw RelayError.network(error.localizedDescription)
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 || code == 201 else {
+            throw RelayError.http(code, String(decoding: data.prefix(200), as: UTF8.self))
+        }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let token = json["token"] as? String else { throw RelayError.badAnswer }
+        let port = (json["data_port"] as? Int).flatMap { UInt16(exactly: $0) } ?? defaultDataPort
+        return RelayRoom(name: json["room"] as? String ?? "", role: json["role"] as? String ?? "",
+                         token: token, dataHost: host, dataPort: port)
+    }
+}
+
+/// The pipe through a relay: a plain socket that says `ABR1 <token>` first and then just carries bytes.
+/// The relay copies them to the other device of the same room; everything above (hello, the 6 digits,
+/// the AES envelopes) is exactly what it is on a local network.
+nonisolated final class RelayTransport: ByteTransport, @unchecked Sendable {
+    private let inner: SocketTransport
+    private let token: String
+
+    var onReady: (() -> Void)?
+    var onData: ((Data) -> Void)?
+    var onEnd: ((Error?) -> Void)?
+    var remoteHost: String? { inner.remoteHost }
+    var remotePort: UInt16? { inner.remotePort }
+
+    init(host: String, port: UInt16, token: String) {
+        self.token = token
+        self.inner = SocketTransport(host: host, port: port)
+    }
+
+    convenience init(room: RelayRoom) {
+        self.init(host: room.dataHost, port: room.dataPort, token: room.token)
+    }
+
+    func start(queue: DispatchQueue) {
+        inner.onReady = { [weak self] in
+            guard let self else { return }
+            // The whole of what the relay is told: which room this connection belongs to.
+            self.inner.send(Data("ABR1 \(self.token)\n".utf8), completion: nil)
+            self.onReady?()
+        }
+        inner.onData = { [weak self] data in self?.onData?(data) }
+        inner.onEnd = { [weak self] error in self?.onEnd?(error) }
+        inner.start(queue: queue)
+    }
+
+    func send(_ data: Data, completion: ((Bool) -> Void)?) { inner.send(data, completion: completion) }
+    func cancel() { inner.cancel() }
+}
