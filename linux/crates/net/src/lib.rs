@@ -3,9 +3,11 @@
 //! - [`store`]: this device's identity and the paired devices (`~/.config/airbridge`, private to the user)
 //! - [`host`]: the WebSocket host (§2.2) running the handshake and then the encrypted session (§3.6, §4)
 //! - [`mdns`]: advertising `_airbridge._tcp` (§2.3)
+//! - [`relay`]: the self-hosted relay server (issue #34): where-is-this-id and the pipe through it
 //!
 //! Sessions hand every decrypted message to the app as an [`host::Event`]; the app answers through [`host::Sessions`].
 
 pub mod host;
 pub mod mdns;
+pub mod relay;
 pub mod store;
