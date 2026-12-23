@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">ನನ್ನ ಸರ್ವರ್</string>
+    <string name="relay_switch">ನನ್ನ ಸರ್ವರ್ ಮೂಲಕ ಸಂಪರ್ಕಿಸಿ</string>
+    <string name="relay_switch_sub">ಸಾಧನಗಳು ಒಂದೇ Wi-Fi ನಲ್ಲಿ ಇಲ್ಲದಿದ್ದಾಗ</string>
+    <string name="relay_address">ಸರ್ವರ್ ವಿಳಾಸ</string>
+    <string name="relay_key">ಸರ್ವರ್ ಕೀ</string>
+    <string name="relay_server_not_set">ಸೆಟ್ ಆಗಿಲ್ಲ</string>
+    <string name="relay_set_up">ಸೆಟ್ ಮಾಡಿ</string>
+    <string name="relay_edit">ಬದಲಿಸಿ</string>
+    <string name="relay_dialog_title">ನನ್ನ ಸರ್ವರ್</string>
+    <string name="relay_check">ಪರೀಕ್ಷಿಸಿ</string>
+    <string name="relay_checking">ಪರೀಕ್ಷಿಸುತ್ತಿದೆ…</string>
+    <string name="relay_check_ok">ಸರ್ವರ್ ಪ್ರತಿಕ್ರಿಯಿಸುತ್ತಿದೆ</string>
+    <string name="relay_check_bad_key">ಕೀ ತಿರಸ್ಕೃತವಾಗಿದೆ</string>
+    <string name="relay_check_failed">ಸರ್ವರ್‌ನಿಂದ ಪ್ರತಿಕ್ರಿಯೆ ಇಲ್ಲ: %1$s</string>
+    <string name="relay_state_connecting">ಸರ್ವರ್‌ನಲ್ಲಿ ಘೋಷಿಸುತ್ತಿದೆ…</string>
+    <string name="relay_state_waiting">ಸರ್ವರ್‌ನಲ್ಲಿ, ನಿಮ್ಮ ಸಾಧನಗಳ ನಿರೀಕ್ಷೆಯಲ್ಲಿ</string>
+    <string name="relay_state_error">ಸರ್ವರ್ ಪ್ರತಿಕ್ರಿಯಿಸಿಲ್ಲ: %1$s</string>
+    <string name="pair_relay_failed">ಸರ್ವರ್ ಮೂಲಕ ಆ ಸಾಧನವನ್ನು ತಲುಪಲಾಗಲಿಲ್ಲ (%1$s). ಅದರಲ್ಲಿ «ನನ್ನ ಸರ್ವರ್» ಆನ್ ಆಗಿರಬೇಕು, ಎರಡೂ ಸಾಧನಗಳು ಒಂದೇ ಸರ್ವರ್ ಮತ್ತು ಕೀ ಬಳಸಬೇಕು.</string>
+    <string name="more_ways">ಇತರ ಮಾರ್ಗಗಳು</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">ಸರ್ವರ್ ಮೂಲಕ</string>
+    <string name="chan_nearby">ಹತ್ತಿರ</string>
+    <string name="send_to_airbridge">AirBridge ಗೆ</string>
+</resources>
