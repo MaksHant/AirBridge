@@ -313,22 +313,21 @@ struct RelaySettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.xs) {
-            SettingToggleRow(icon: "globe", title: "Соединяться через мой сервер",
-                             hint: "Когда устройства не в одной сети Wi-Fi", isOn: $on)
+            SettingToggleRow(icon: "globe", title: tr("Connect through my server"),
+                             hint: tr("When devices are not on the same Wi-Fi"), isOn: $on)
                 .onChange(of: on) { _, v in RelayAuto.shared.setOn(v) }
             TextField("https://relay.example.com", text: $address)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
-            SecureField("Ключ сервера", text: $key)
+            SecureField(tr("Server key"), text: $key)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption)
             Divider().padding(.vertical, Theme.xs)
-            SettingToggleRow(icon: "doc.on.clipboard", title: "Буфер обмена: отправлять скопированное само",
-                             hint: "Включено — всё скопированное здесь уходит на устройства", isOn: $clipAuto)
-            SettingActionRow(icon: "paperplane", title: "Отправить буфер сейчас",
-                             hint: "Что сейчас в буфере — на подключённые устройства", action: "Отправить") {
+            SettingToggleRow(icon: "doc.on.clipboard", title: tr("Send copies by themselves"),
+                             hint: tr("Sends what you copied to your devices."), isOn: $clipAuto)
+            SettingActionRow(icon: "paperplane", title: tr("Send clipboard"), action: tr("Send")) {
                 let sent = ClipboardSync.shared.sendCurrent()
-                AppModel.shared.notice(sent ? "Буфер отправлен" : "В буфере нечего отправить")
+                AppModel.shared.notice(sent ? tr("Sent") : tr("Nothing to send"))
             }
             Divider().padding(.vertical, Theme.xs)
             SendHotkeyRow()
