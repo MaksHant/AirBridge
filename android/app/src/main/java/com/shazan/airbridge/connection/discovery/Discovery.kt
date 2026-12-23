@@ -8,6 +8,7 @@ import androidx.annotation.RequiresApi
 import com.shazan.airbridge.connection.ConnectionHub
 import com.shazan.airbridge.connection.Identity
 import com.shazan.airbridge.connection.session.Protocol
+import com.shazan.airbridge.connection.transport.LanNet
 import com.shazan.airbridge.connection.transport.WsClient
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -90,7 +91,7 @@ object Discovery {
 
     private fun stopEmulatorScan() { emuScan?.cancel(false); emuScan = null }
 
-    // ---- subnet sweep (LanSweep): for networks that drop multicast (offices, a phone's own hotspot) ----
+    // ---- subnet sweep (LanSweep): for networks that drop multicast (offices, a phone's own hotspot, a VPN) ----
 
     private var sweepRefs = 0
     private var sweepTask: java.util.concurrent.ScheduledFuture<*>? = null
@@ -113,12 +114,14 @@ object Discovery {
 
     /**
      * Look at the addresses of this phone's network once (blocking, a couple of seconds at most) and publish
-     * what answered. A device already known at another address - it moved to another network - is replaced:
-     * that is how a device on a phone's hotspot or in an office is found again, where the announcements
-     * never arrive. Every new or moved device is dialled on the LAN straight away.
+     * what answered. The probes go out the Wi-Fi itself ([LanNet.wifi]), so a VPN tunnel on the phone does not
+     * swallow them. A device already known at another address - it moved to another network - is replaced:
+     * that is how a device on a phone's hotspot or in an office is found again, where the announcements never
+     * arrive. Every new or moved device is dialled on the LAN straight away.
      */
     fun sweepNow(): List<DiscoveredHost> {
-        val got = try { LanSweep.sweep(skipIds = emptySet()) } catch (e: Exception) { Log.w(TAG, "sweep", e); emptyList() }
+        val network = LanNet.wifi(ConnectionHub.app)
+        val got = try { LanSweep.sweep(skipIds = emptySet(), network = network) } catch (e: Exception) { Log.w(TAG, "sweep", e); emptyList() }
         ingest(got)
         return got
     }
