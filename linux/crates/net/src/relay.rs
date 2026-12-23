@@ -15,6 +15,17 @@ pub struct RelayRoom {
     pub data_port: u16,
 }
 
+/// What "Test" in Settings › My server heard back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// The server is there and took this key.
+    Ok,
+    /// It answered 401: the key is not the server's.
+    BadKey,
+    /// Nothing came back (a wrong address, no network, something else on that address): why.
+    Failed(String),
+}
+
 /// The port the pipe listens on when the server does not say (it does: `data_port` in the answer).
 pub const DEFAULT_DATA_PORT: u16 = 9443;
 
@@ -23,10 +34,29 @@ pub fn find(address: &str, key: &str, id: &str) -> Result<RelayRoom, String> {
     room(address, key, "/v1/find", json!({ "id": id }))
 }
 
-/// "I am online at this id". Not used by this computer (it dials; it does not hold a pipe open), kept for tests
-/// and for a host role later.
+/// "I am online at this id": the host token of this computer's own pipe. Announcing again replaces the pipe this
+/// computer held before, so a restarted app is never locked out by its own old session.
 pub fn here(address: &str, key: &str, id: &str) -> Result<RelayRoom, String> {
     room(address, key, "/v1/here", json!({ "id": id }))
+}
+
+/// "Are you there, and do you take our key": `GET /v1/health`, the one call that says nothing about any device.
+/// The server wants the key on every call, so a wrong one comes back as 401 and is told apart from no answer.
+pub fn health(address: &str, key: &str) -> Reach {
+    let raw = address.trim().trim_end_matches('/');
+    if raw.is_empty() {
+        return Reach::Failed("no relay address".into());
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(8)).build();
+    let mut req = agent.get(&format!("{raw}/v1/health"));
+    if !key.trim().is_empty() {
+        req = req.set("X-Relay-Key", key.trim());
+    }
+    match req.call() {
+        Ok(_) => Reach::Ok,
+        Err(ureq::Error::Status(401, _)) => Reach::BadKey,
+        Err(e) => Reach::Failed(e.to_string()),
+    }
 }
 
 fn room(address: &str, key: &str, path: &str, body: Value) -> Result<RelayRoom, String> {
