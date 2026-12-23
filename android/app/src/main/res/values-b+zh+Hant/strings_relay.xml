@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">我的伺服器</string>
+    <string name="relay_switch">透過我的伺服器連線</string>
+    <string name="relay_switch_sub">當裝置不在同一個 Wi-Fi 時</string>
+    <string name="relay_address">伺服器位址</string>
+    <string name="relay_key">伺服器金鑰</string>
+    <string name="relay_server_not_set">尚未設定</string>
+    <string name="relay_set_up">設定</string>
+    <string name="relay_edit">變更</string>
+    <string name="relay_dialog_title">我的伺服器</string>
+    <string name="relay_check">測試</string>
+    <string name="relay_checking">正在測試…</string>
+    <string name="relay_check_ok">伺服器有回應</string>
+    <string name="relay_check_bad_key">金鑰被拒絕</string>
+    <string name="relay_check_failed">伺服器沒有回應：%1$s</string>
+    <string name="relay_state_connecting">正在伺服器上登記…</string>
+    <string name="relay_state_waiting">已在伺服器上，等待你的裝置</string>
+    <string name="relay_state_error">伺服器沒有回應：%1$s</string>
+    <string name="pair_relay_failed">無法透過伺服器連線該裝置（%1$s）。它必須開啟「我的伺服器」，且兩台裝置的伺服器與金鑰要一致。</string>
+    <string name="more_ways">其他方式</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">經伺服器</string>
+    <string name="chan_nearby">附近</string>
+    <string name="send_to_airbridge">傳送到 AirBridge</string>
+</resources>
