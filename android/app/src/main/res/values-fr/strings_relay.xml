@@ -16,7 +16,7 @@
     <string name="relay_check_failed">Pas de réponse du serveur : %1$s</string>
     <string name="relay_state_connecting">Annonce sur le serveur…</string>
     <string name="relay_state_waiting">Sur le serveur, en attente de vos appareils</string>
-    <string name="relay_state_error">Le serveur n'a pas répondu : %1$s</string>
+    <string name="relay_state_error">Le serveur n\'a pas répondu : %1$s</string>
     <string name="pair_relay_failed">Impossible de joindre cet appareil via le serveur (%1$s). « Mon serveur » doit y être activé, et les deux appareils doivent utiliser le même serveur et la même clé.</string>
     <string name="more_ways">Autres façons</string>
     <string name="chan_wifi">Wi-Fi</string>
