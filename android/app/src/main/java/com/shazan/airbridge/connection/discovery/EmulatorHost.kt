@@ -7,6 +7,7 @@ import com.shazan.airbridge.connection.Identity
 import com.shazan.airbridge.connection.session.Crypto
 import com.shazan.airbridge.connection.session.Protocol
 import com.shazan.airbridge.connection.transport.LanHost
+import com.shazan.airbridge.connection.transport.SoftSocketFactory
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -43,10 +44,11 @@ object EmulatorHost {
             .build()
     }
 
-    /** A client that goes out [network] (the Wi-Fi itself, around a VPN tunnel), or the default one. */
+    /** A client that goes out [network] (the Wi-Fi itself, around a VPN tunnel) - or the usual one, if the
+     *  system refuses to bind to it ([SoftSocketFactory]). */
     private fun clientFor(network: Network?): OkHttpClient = if (network == null) client else
         OkHttpClient.Builder()
-            .socketFactory(network.socketFactory)
+            .socketFactory(SoftSocketFactory(network.socketFactory))
             .connectTimeout(800, TimeUnit.MILLISECONDS)
             .readTimeout(3, TimeUnit.SECONDS)
             .build()
