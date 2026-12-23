@@ -250,6 +250,11 @@ nonisolated final class PeerManager: @unchecked Sendable {
             guard let a = q["addr"], let p = q["port"].flatMap(UInt16.init) else { return nil }
             return (a, p)
         }()
+        // The other device's own relay (the Mac and the Android phones put it in the QR): this iPhone gets the server
+        // and its key by itself, and "through my server" is turned on, so the two also meet from another network.
+        if let r = q["r"], !r.isEmpty { Relay.address = r }
+        if let rk = q["rk"], !rk.isEmpty { Relay.key = rk }
+        if q["r"] != nil { onMain { RelayAuto.shared.setOn(true) } }
         queue.async { [self] in
             let c = connector(for: id)
             c.pairing = .qr(k)
@@ -547,7 +552,7 @@ nonisolated final class PeerManager: @unchecked Sendable {
             // The row of a connected device says how it is reached when that is not the local network: through the
             // relay it says so next to the name.
             let relay = ready[p.id] != nil && (ready[p.id]?.ws.transport is RelayTransport)
-            let name = relay ? "\(p.name) · реле" : p.name
+            let name = relay ? "\(p.name) · " + tr("through my server") : p.name
             return DeviceRow(id: p.id, name: name, plat: p.plat, connected: ready[p.id] != nil,
                              outbound: out.contains(p.id), status: ready[p.id] == nil ? connectors[p.id]?.status : nil)
         }.sorted { a, b in // connected ones first everywhere, then by name
