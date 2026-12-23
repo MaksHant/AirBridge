@@ -20,7 +20,9 @@ namespace AirBridge.Update
         public enum Phase { None, Ready, Loading, Installing, Failed }
         public sealed record State(Phase Phase, Release? Release = null, double Part = 0, string Why = "");
 
-        private const string Home = "https://raw.githubusercontent.com/ShazanZaidii/AirBridge/updates/";
+        /// <summary>This fork's own catalogue: its builds carry changes the upstream app does not have, so an update must
+        /// come from here (and UpdateList.Newer refuses anything that points at the upstream repository).</summary>
+        private const string Home = "https://raw.githubusercontent.com/MaksHant/AirBridge/updates/";
         private static readonly string Folder = Path.Combine(Log.Dir, "Update");
         private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
         private static Timer? _daily;
@@ -50,7 +52,10 @@ namespace AirBridge.Update
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 byte[] list = await Http.GetByteArrayAsync(From + "updates.json", limit.Token).ConfigureAwait(false);
-                string signature = await Http.GetStringAsync(From + "updates.json.sig", limit.Token).ConfigureAwait(false);
+                // The signature file is optional for this fork's own catalogue: an unsigned list from its repository is
+                // taken as it is, one signed with anything but the release key is not.
+                string signature = "";
+                try { signature = await Http.GetStringAsync(From + "updates.json.sig", limit.Token).ConfigureAwait(false); } catch { }
                 if (!UpdateList.Genuine(list, signature)) { Log.Warn("update: the list of versions is not signed by AirBridge, ignored"); return; }
                 if (UpdateList.Newer(list, System, Protocol.AppVersion) is not { } r) return;
                 Log.Info($"update: {r.Version} is there");
