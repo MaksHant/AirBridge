@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">আমার সার্ভার</string>
+    <string name="relay_switch">আমার সার্ভারের মাধ্যমে সংযোগ</string>
+    <string name="relay_switch_sub">যখন ডিভাইসগুলো একই Wi-Fi-তে থাকে না</string>
+    <string name="relay_address">সার্ভারের ঠিকানা</string>
+    <string name="relay_key">সার্ভারের কী</string>
+    <string name="relay_server_not_set">সেট করা হয়নি</string>
+    <string name="relay_set_up">সেট করুন</string>
+    <string name="relay_edit">বদলান</string>
+    <string name="relay_dialog_title">আমার সার্ভার</string>
+    <string name="relay_check">পরীক্ষা</string>
+    <string name="relay_checking">পরীক্ষা চলছে…</string>
+    <string name="relay_check_ok">সার্ভার সাড়া দিচ্ছে</string>
+    <string name="relay_check_bad_key">কীটি প্রত্যাখ্যাত হয়েছে</string>
+    <string name="relay_check_failed">সার্ভার থেকে সাড়া নেই: %1$s</string>
+    <string name="relay_state_connecting">সার্ভারে নিজেকে জানানো হচ্ছে…</string>
+    <string name="relay_state_waiting">সার্ভারে আছি, আপনার ডিভাইসের অপেক্ষায়</string>
+    <string name="relay_state_error">সার্ভার সাড়া দেয়নি: %1$s</string>
+    <string name="pair_relay_failed">সার্ভারের মাধ্যমে ওই ডিভাইসে পৌঁছানো যায়নি (%1$s)। ওখানে «আমার সার্ভার» চালু থাকতে হবে, এবং দুটো ডিভাইসেই একই সার্ভার ও কী থাকতে হবে।</string>
+    <string name="more_ways">অন্য উপায়</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">সার্ভারের মাধ্যমে</string>
+    <string name="chan_nearby">কাছে</string>
+    <string name="send_to_airbridge">AirBridge-এ</string>
+</resources>
