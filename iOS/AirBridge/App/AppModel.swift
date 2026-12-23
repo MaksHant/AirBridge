@@ -180,3 +180,51 @@ struct SendRun: Codable, Equatable {
         if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: "SendClipboardLastRun") }
     }
 }
+
+/// "Connect through my server": while the switch is on, this iPhone asks the relay where its paired devices are
+/// (`/v1/find`) and dials into their rooms - every 20 seconds, and straight away when the app comes to the screen.
+/// A device that announces itself on this Wi-Fi is left to the local network instead.
+///
+/// Unlike the Mac and the Android phones, the iPhone never announces itself: iOS has no server role (it cannot hold
+/// a pipe open for someone else to dial into), so the computers and phones are the ones on the relay, and the iPhone
+/// is always the one that dials.
+@MainActor final class RelayAuto {
+    static let shared = RelayAuto()
+    private var timer: Timer?
+    private var busy = false
+
+    var isOn: Bool { Relay.on }
+
+    func setOn(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Relay.onKey)
+        if on { start() } else { stop() }
+    }
+
+    func start() {
+        guard isOn else { return }
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
+            Task { @MainActor in await RelayAuto.shared.tick() }
+        }
+        Task { await tick() }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func tick() async {
+        guard isOn, !busy else { return }
+        busy = true
+        defer { busy = false }
+        for p in PeerStore.shared.all() {
+            if PeerManager.shared.hasReady(p.id) { continue }
+            // Announces itself on this Wi-Fi right now: the local network is the road to take, not the server.
+            if PeerManager.shared.isSeen(p.id) { continue }
+            if let room = try? await Relay.find(id: p.id) {
+                PeerManager.shared.joinRelay(room, peerId: p.id)
+            }
+        }
+    }
+}
