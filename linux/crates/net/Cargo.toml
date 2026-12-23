@@ -21,6 +21,7 @@ futures-util.workspace = true
 mdns-sd.workspace = true
 uuid.workspace = true
 gethostname.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
