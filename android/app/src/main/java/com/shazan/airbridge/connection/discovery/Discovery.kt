@@ -90,7 +90,7 @@ object Discovery {
 
     private fun stopEmulatorScan() { emuScan?.cancel(false); emuScan = null }
 
-    // ---- subnet sweep (LanSweep): while "Add a device" is open, for networks that drop multicast ----
+    // ---- subnet sweep (LanSweep): for networks that drop multicast (offices, a phone's own hotspot) ----
 
     private var sweepRefs = 0
     private var sweepTask: java.util.concurrent.ScheduledFuture<*>? = null
@@ -98,15 +98,8 @@ object Discovery {
     @Synchronized fun acquireSweep() {
         if (sweepRefs++ > 0) return
         sweepTask = emuExecutor.scheduleWithFixedDelay({
-            val known = synchronized(this) { _hosts.value.keys.toSet() }
-            val got = try { LanSweep.sweep(skipIds = known) } catch (e: Exception) { Log.w(TAG, "sweep", e); emptyList() }
-            synchronized(this) {
-                if (sweepTask == null) return@synchronized
-                val fresh = got.filter { _hosts.value[it.id] == null } // mDNS answers win
-                if (fresh.isEmpty()) return@synchronized
-                _hosts.value = _hosts.value + fresh.associateBy { it.id }
-                fresh.forEach { WsClient.onDiscovered(it.id) }
-            }
+            val got = sweepNow()
+            if (got.isNotEmpty()) Log.i(TAG, "sweep found ${got.joinToString { "${it.name} at ${it.host}" }}")
         }, 0, 20, TimeUnit.SECONDS)
     }
 
@@ -116,6 +109,39 @@ object Discovery {
             sweepTask?.cancel(false); sweepTask = null
             _hosts.value = _hosts.value.filterValues { !it.serviceName.startsWith("sweep:") }
         }
+    }
+
+    /**
+     * Look at the addresses of this phone's network once (blocking, a couple of seconds at most) and publish
+     * what answered. A device already known at another address - it moved to another network - is replaced:
+     * that is how a device on a phone's hotspot or in an office is found again, where the announcements
+     * never arrive. Every new or moved device is dialled on the LAN straight away.
+     */
+    fun sweepNow(): List<DiscoveredHost> {
+        val got = try { LanSweep.sweep(skipIds = emptySet()) } catch (e: Exception) { Log.w(TAG, "sweep", e); emptyList() }
+        ingest(got)
+        return got
+    }
+
+    /**
+     * A sweep's answer: anything new is added, an address that changed is replaced (the device is on another
+     * network now), and the LAN dial is started for each of them. A host that is only on multicast keeps
+     * its mDNS address - the sweep only speaks for what it really reached.
+     */
+    private fun ingest(got: List<DiscoveredHost>) {
+        if (got.isEmpty()) return
+        var hosts = _hosts.value
+        val moved = mutableListOf<String>()
+        for (h in got) {
+            val cur = hosts[h.id]
+            if (cur != null && cur.host == h.host && cur.port == h.port) continue
+            hosts = hosts + (h.id to h)
+            moved += h.id
+        }
+        if (moved.isEmpty()) return
+        _hosts.value = hosts
+        Log.i(TAG, "sweep: ${moved.size} device(s) at a new address")
+        moved.forEach { WsClient.onDiscovered(it) }
     }
 
     @Synchronized private fun startBrowse() {
