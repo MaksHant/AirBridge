@@ -312,6 +312,28 @@
                     <CheckBox Grid.Column="1" x:Name="UpdateSwitch" Style="{StaticResource AB.Switch}" VerticalAlignment="Center"
                               AutomationProperties.Name="{w:T 'Tell me about new versions'}"/>
                 </Grid>
+                <!-- My server (issue #34): a relay of one's own, for when the devices are not on one Wi-Fi -->
+                <Grid Margin="1,0,0,14">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel><TextBlock Style="{StaticResource AB.Text}" Text="{w:T 'Connect through my server'}"/>
+                        <TextBlock Style="{StaticResource AB.Text.Caption}" TextWrapping="Wrap" Text="{w:T 'For when the devices are not on the same Wi-Fi'}"/></StackPanel>
+                    <CheckBox Grid.Column="1" x:Name="RelaySwitch" Style="{StaticResource AB.Switch}" Click="ToggleRelay_Click" VerticalAlignment="Center"
+                              AutomationProperties.Name="{w:T 'Connect through my server'}"/>
+                </Grid>
+                <StackPanel x:Name="RelayBox" Visibility="Collapsed" Margin="1,0,0,14">
+                    <TextBlock Style="{StaticResource AB.Text.Caption}" Text="{w:T 'Server address'}"/>
+                    <TextBox x:Name="RelayAddressBox" Style="{StaticResource AB.TextBox}" MinHeight="32" MaxLength="200" Margin="0,3,0,8"
+                             AutomationProperties.Name="{w:T 'Server address'}"/>
+                    <TextBlock Style="{StaticResource AB.Text.Caption}" Text="{w:T 'Server key'}"/>
+                    <TextBox x:Name="RelayKeyBox" Style="{StaticResource AB.TextBox}" MinHeight="32" MaxLength="200" Margin="0,3,0,8"
+                             AutomationProperties.Name="{w:T 'Server key'}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="{w:T 'Save'}" Style="{StaticResource AB.Button.Secondary}" MinHeight="30" Padding="12,0" Click="RelaySave_Click"
+                                AutomationProperties.Name="{w:T 'Server address'}"/>
+                        <Button Content="{w:T 'Test'}" Style="{StaticResource AB.Button.Secondary}" MinHeight="30" Padding="12,0" Margin="8,0,0,0" Click="RelayTest_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="RelayStatusText" Style="{StaticResource AB.Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
                 <Button Style="{StaticResource AB.Button.Pill}" Margin="0,0,0,6" Click="OpenNetworkCheck_Click" HorizontalAlignment="Stretch"
                         AutomationProperties.Name="{w:T 'Can\'t find a device? Network check'}">
                     <StackPanel Orientation="Horizontal">
