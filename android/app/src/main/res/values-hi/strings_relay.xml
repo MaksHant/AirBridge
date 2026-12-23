@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">मेरा सर्वर</string>
+    <string name="relay_switch">मेरे सर्वर से कनेक्ट करें</string>
+    <string name="relay_switch_sub">जब डिवाइस एक ही Wi-Fi पर न हों</string>
+    <string name="relay_address">सर्वर पता</string>
+    <string name="relay_key">सर्वर कुंजी</string>
+    <string name="relay_server_not_set">सेट नहीं है</string>
+    <string name="relay_set_up">सेट करें</string>
+    <string name="relay_edit">बदलें</string>
+    <string name="relay_dialog_title">मेरा सर्वर</string>
+    <string name="relay_check">जाँचें</string>
+    <string name="relay_checking">जाँच हो रही है…</string>
+    <string name="relay_check_ok">सर्वर जवाब दे रहा है</string>
+    <string name="relay_check_bad_key">कुंजी अस्वीकार हुई</string>
+    <string name="relay_check_failed">सर्वर से कोई जवाब नहीं: %1$s</string>
+    <string name="relay_state_connecting">सर्वर पर घोषणा हो रही है…</string>
+    <string name="relay_state_waiting">सर्वर पर, आपके डिवाइस का इंतज़ार</string>
+    <string name="relay_state_error">सर्वर ने जवाब नहीं दिया: %1$s</string>
+    <string name="pair_relay_failed">सर्वर से उस डिवाइस तक नहीं पहुँच सके (%1$s)। उस पर «मेरा सर्वर» चालू होना चाहिए, और दोनों डिवाइस पर वही सर्वर और कुंजी होनी चाहिए।</string>
+    <string name="more_ways">अन्य तरीके</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">सर्वर के रास्ते</string>
+    <string name="chan_nearby">आस-पास</string>
+    <string name="send_to_airbridge">AirBridge को</string>
+</resources>
