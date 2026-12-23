@@ -29,10 +29,17 @@ namespace AirBridge
             public List<string> KeyGuides { get; set; } = new();
             /// <summary>Paired devices that said they are a TV (hello / mDNS "form" = "tv", protocol §3.1, #52), by id.</summary>
             public List<string> TvPeers { get; set; } = new();
+            /// <summary>The relay server (issue #34): the same three values the phones and the Mac have.</summary>
+            public bool RelayOn { get; set; }
+            public string RelayAddress { get; set; } = "";
+            public string RelayKey { get; set; } = "";
         }
 
         /// <summary>The keyboard settings changed (open cast windows follow).</summary>
         public static event Action? KeyboardChanged;
+
+        /// <summary>The "through my server" switch or its server changed.</summary>
+        public static event Action? RelayChanged;
 
         public static bool CaptureKeyboard
         {
@@ -123,6 +130,27 @@ namespace AirBridge
         {
             get { lock (Gate) return Load().SetupShown; }
             set { lock (Gate) { Load().SetupShown = value; Save(); } }
+        }
+
+        /// <summary>"Through my server": the one switch that puts this PC on the relay (RelayAuto).</summary>
+        public static bool RelayOn
+        {
+            get { lock (Gate) return Load().RelayOn; }
+            set { lock (Gate) { Load().RelayOn = value; Save(); } RelayChanged?.Invoke(); }
+        }
+
+        /// <summary>The relay's address, e.g. https://my-machine.duckdns.org</summary>
+        public static string RelayAddress
+        {
+            get { lock (Gate) return (Load().RelayAddress ?? "").Trim(); }
+            set { lock (Gate) { Load().RelayAddress = (value ?? "").Trim(); Save(); } RelayChanged?.Invoke(); }
+        }
+
+        /// <summary>The shared key of the relay server (X-Relay-Key).</summary>
+        public static string RelayKey
+        {
+            get { lock (Gate) return (Load().RelayKey ?? "").Trim(); }
+            set { lock (Gate) { Load().RelayKey = (value ?? "").Trim(); Save(); } RelayChanged?.Invoke(); }
         }
 
         private static Stored Load()
