@@ -61,6 +61,19 @@ object WsClient {
             .build()
     }
 
+    /**
+     * A client for the local network: bound to the Wi-Fi (or hotspot) network itself when there is one, so a VPN
+     * tunnel on the phone does not swallow the dial - the tunnel is Android's default network, and a socket that
+     * does not say which network it belongs to goes into it.
+     */
+    private fun lanClient(): OkHttpClient {
+        val n = LanNet.wifi(ConnectionHub.app) ?: return http
+        return http.newBuilder()
+            .socketFactory(NoDelaySocketFactory(n.socketFactory))
+            .proxy(Proxy.NO_PROXY)
+            .build()
+    }
+
     // Mutated under synchronized(dialer); volatile so statusOf can read without locking
     // (Session.finish → ConnectionHub.recomputeStatus → statusOf runs while another dialer's lock is held).
     private class Dialer(val peerId: String) {
@@ -351,7 +364,7 @@ object WsClient {
 
     private fun open(
         host: String, port: Int, expectedId: String?, mode: PairMode,
-        client: OkHttpClient = http, kind: String = "lan", onEnd: (Session, Outcome) -> Unit,
+        client: OkHttpClient = lanClient(), kind: String = "lan", onEnd: (Session, Outcome) -> Unit,
     ): Session {
         val hostLiteral = if (host.contains(':')) "[$host]" else host
         val link = WsLink(host, port, "$hostLiteral:$port", kind)
