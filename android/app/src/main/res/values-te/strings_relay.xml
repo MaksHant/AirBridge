@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">నా సర్వర్</string>
+    <string name="relay_switch">నా సర్వర్ ద్వారా కనెక్ట్ అవ్వండి</string>
+    <string name="relay_switch_sub">పరికరాలు ఒకే Wi-Fiలో లేనప్పుడు</string>
+    <string name="relay_address">సర్వర్ చిరునామా</string>
+    <string name="relay_key">సర్వర్ కీ</string>
+    <string name="relay_server_not_set">సెట్ చేయలేదు</string>
+    <string name="relay_set_up">సెట్ చేయండి</string>
+    <string name="relay_edit">మార్చండి</string>
+    <string name="relay_dialog_title">నా సర్వర్</string>
+    <string name="relay_check">పరీక్షించండి</string>
+    <string name="relay_checking">పరీక్షిస్తోంది…</string>
+    <string name="relay_check_ok">సర్వర్ సమాధానమిస్తోంది</string>
+    <string name="relay_check_bad_key">కీ తిరస్కరించబడింది</string>
+    <string name="relay_check_failed">సర్వర్ నుండి సమాధానం లేదు: %1$s</string>
+    <string name="relay_state_connecting">సర్వర్‌లో ప్రకటిస్తోంది…</string>
+    <string name="relay_state_waiting">సర్వర్‌లో ఉంది, మీ పరికరాల కోసం వేచి ఉంది</string>
+    <string name="relay_state_error">సర్వర్ సమాధానం ఇవ్వలేదు: %1$s</string>
+    <string name="pair_relay_failed">సర్వర్ ద్వారా ఆ పరికరాన్ని చేరుకోలేకపోయాం (%1$s). దానిపై «నా సర్వర్» ఆన్‌లో ఉండాలి, రెండు పరికరాలు ఒకే సర్వర్ మరియు కీని వాడాలి.</string>
+    <string name="more_ways">ఇతర మార్గాలు</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">సర్వర్ ద్వారా</string>
+    <string name="chan_nearby">దగ్గరలో</string>
+    <string name="send_to_airbridge">AirBridgeకి</string>
+</resources>
