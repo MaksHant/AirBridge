@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_section">મારું સર્વર</string>
+    <string name="relay_switch">મારા સર્વરથી કનેક્ટ કરો</string>
+    <string name="relay_switch_sub">જ્યારે ઉપકરણો એક જ Wi-Fi પર ન હોય</string>
+    <string name="relay_address">સર્વરનું સરનામું</string>
+    <string name="relay_key">સર્વર કી</string>
+    <string name="relay_server_not_set">સેટ નથી</string>
+    <string name="relay_set_up">સેટ કરો</string>
+    <string name="relay_edit">બદલો</string>
+    <string name="relay_dialog_title">મારું સર્વર</string>
+    <string name="relay_check">ચકાસો</string>
+    <string name="relay_checking">ચકાસી રહ્યું છે…</string>
+    <string name="relay_check_ok">સર્વર જવાબ આપે છે</string>
+    <string name="relay_check_bad_key">કી નકારી</string>
+    <string name="relay_check_failed">સર્વરથી જવાબ નથી: %1$s</string>
+    <string name="relay_state_connecting">સર્વર પર જાહેર કરી રહ્યું છે…</string>
+    <string name="relay_state_waiting">સર્વર પર, તમારા ઉપકરણોની રાહ</string>
+    <string name="relay_state_error">સર્વરે જવાબ આપ્યો નથી: %1$s</string>
+    <string name="pair_relay_failed">સર્વર દ્વારા તે ઉપકરણ સુધી પહોંચી શકાયું નથી (%1$s). તેના પર «મારું સર્વર» ચાલુ હોવું જોઈએ, અને બંને ઉપકરણોમાં એક જ સર્વર અને કી હોવા જોઈએ.</string>
+    <string name="more_ways">અન્ય રીતો</string>
+    <string name="chan_wifi">Wi-Fi</string>
+    <string name="chan_relay">સર્વર દ્વારા</string>
+    <string name="chan_nearby">નજીકમાં</string>
+    <string name="send_to_airbridge">AirBridge પર</string>
+</resources>
