@@ -79,6 +79,15 @@ pub struct Settings {
     /// Space in the file manager looks inside the selected file.
     #[serde(default = "yes")]
     pub preview_space: bool,
+    /// "Through my server" (issue #34): the one switch that puts this computer on the relay.
+    #[serde(default)]
+    pub relay_on: bool,
+    /// The relay's address, e.g. https://my-machine.duckdns.org
+    #[serde(default)]
+    pub relay_address: String,
+    /// The shared key of the relay server (X-Relay-Key).
+    #[serde(default)]
+    pub relay_key: String,
 }
 
 /// Once, at the first start of a version that opens the tips by itself: whoever had devices paired before doesn't need them,
@@ -113,6 +122,7 @@ impl Settings {
             "update_check" => &mut self.update_check,
             "alt_cross" => &mut self.alt_cross,
             "preview_space" => &mut self.preview_space,
+            "relay_on" => &mut self.relay_on,
             _ => return false,
         };
         *f = on;
@@ -157,6 +167,9 @@ impl Default for Settings {
             tips_decided: false,
             alt_cross: false,
             preview_space: true,
+            relay_on: false,
+            relay_address: String::new(),
+            relay_key: String::new(),
         }
     }
 }
@@ -217,6 +230,7 @@ mod tests {
         assert_eq!(load(d.path()), Settings::default(), "a broken file means defaults");
         let mut s = Settings::default();
         assert!(s.set_flag("phone_calls", false) && !s.phone_calls);
+        assert!(s.set_flag("relay_on", true) && s.relay_on, "the relay switch is a flag like the others");
         assert!(!s.set_flag("nope", true));
         std::fs::write(path(d.path()), br#"{"setup_shown":true}"#).unwrap();
         assert!(load(d.path()).phone_notifs && load(d.path()).track_screen_time, "new switches default to on in an old file");
